@@ -1,0 +1,42 @@
+{
+  "name": "myanseed-training-operations",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:https": "node scripts/https-dev.mjs",
+    "server": "node server.js",
+    "db:init": "node scripts/init-db.mjs",
+    "build": "vite build",
+    "preview": "vite preview",
+    "format": "prettier --write \"src/**/*.{js,jsx,css}\" server.js \"server/**/*.js\" \"scripts/**/*.mjs\" \"test/**/*.js\" \"ui-tests/**/*.jsx\" vite.config.js index.html",
+    "format:check": "prettier --check \"src/**/*.{js,jsx,css}\" server.js \"server/**/*.js\" \"scripts/**/*.mjs\" \"test/**/*.js\" \"ui-tests/**/*.jsx\" vite.config.js index.html",
+    "test": "node --test",
+    "test:camera": "vitest run ui-tests/qr-camera.test.jsx"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "description": "myanSEED local training operations app",
+  "dependencies": {
+    "@vitejs/plugin-react": "^6.3.0",
+    "bcryptjs": "^3.0.3",
+    "express": "^5.3.0",
+    "jsqr": "^1.4.0",
+    "lucide-react": "^1.80.0",
+    "pg": "^8.23.1",
+    "pg-connection-string": "^2.14.1",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.3.8"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "jsdom": "^29.1.1",
+    "prettier": "^3.10.1",
+    "vitest": "^4.1.12"
+  }
+}

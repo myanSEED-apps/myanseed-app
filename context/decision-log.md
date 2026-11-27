@@ -1,0 +1,764 @@
+# Decision log
+
+## 2026-11-27 — Group row actions and protect program deletion
+
+- Decision: hide account actions behind a three-dot menu; make program deletion an explicit confirmed action that is blocked when related records prevent safe deletion.
+- Reason: the account table was visually crowded and program deletion needs a visible destructive-action boundary.
+- Consequence: common row status remains visible while secondary actions are available from the menu; related program records are preserved when deletion is rejected.
+
+## 2026-11-27 — Migrate trainer active status before status updates
+
+- Decision: ensure existing databases have `accounts.is_active` during startup and initialization before trainer Freeze/Restore is used.
+- Reason: trainer management was built after some local databases had already been created.
+- Consequence: existing accounts default to active, and status update failures now return a readable API error.
+
+## 2026-11-27 — Surface pending password-reset requests
+
+- Decision: show the requester's pending state with a red outlined disabled action and show admins an unresolved-request count badge on Settings navigation. Refresh the admin count every 30 seconds.
+- Reason: both the requester and admin need a visible confirmation that a reset is waiting.
+- Consequence: pending state is read from persisted unresolved request records; duplicate requests are prevented while one remains open.
+
+
+## 2026-11-27 — Make Results a program-wide assessment report
+
+- Decision: remove the Outcomes report tab and use Results for a program-scoped view of all trainee submissions and grading, with overall totals and average graded percentage.
+- Reason: the user requested assessment insights across trainees and their data.
+- Consequence: a dedicated admin-only API returns submission identities, assessment labels, statuses, and scores; ungraded submissions remain visible.
+
+## 2026-11-27 — Use a fixed temporary password for admin account resets
+
+- Decision: an admin reset of a trainer or trainee account sets its password to `myanseed1234!` and removes the account's current sessions.
+- Reason: requested admin reset workflow uses a consistent temporary password.
+- Consequence: the user must sign in with the temporary password; resets are limited to trainer and trainee roles and are reported to the admin.
+
+## 2026-11-27 — Scope compact styling to admin report tabs
+
+- Decision: style only the admin report tab row with compact wrapping controls.
+- Reason: the screenshot showed the report subtabs rendering oversized while other tab sets use different layouts.
+- Consequence: other tabs retain their existing presentation.
+
+## 2026-11-27 — Treat Exercise as a reviewable file submission
+
+- Decision: keep Exercise separate from question-based assessments; trainees submit one file, and admins plus trainers assigned to the program can download it for review.
+- Reason: Exercise work is a document or file to inspect rather than answers to automatically graded questions.
+- Consequence: the file remains in authorized local storage and is served through an authenticated assessment-submission route; trainers cannot download files for unassigned programs.
+
+## 2026-11-27 — Release per-trainee assessment results after grading
+
+- Decision: score single-choice answers from admin answer keys, require admin marks for short text, and release answer comparisons and totals only for the trainee's own graded submission.
+- Reason: assessment results need to show the trainee what they answered, the correct answer, and how the final mark was calculated, while keeping unmarked responses and other trainees' records private.
+- Consequence: ratings are excluded from numeric totals; a trainee's program Overview sums only graded assessments, the schema stores per-question grades and a grading timestamp, repeat submissions are rejected, and question/answer-key edits are locked after the first submission to preserve score consistency.
+
+## 2026-11-27 — Enforce trainer session-level assignment
+
+- Decision: associate each trainer-created session with its creator and use `session_trainers` as the authorization boundary for trainer session listing, attendance reads, and edits.
+- Reason: program-level assignment alone allowed every trainer on a program to change every session in that program.
+- Consequence: existing sessions without a session-level trainer row are hidden from trainer session listings and cannot be edited by trainers until assigned; admin session workflows remain separate.
+
+## 2026-11-26 — Store form component variations as question options
+
+- Decision: retain the three supported question types and store selectable labels in `questions.options` JSON.
+- Reason: this supports Google-Forms-like single-choice and rating variations without separate tables per component.
+- Consequence: existing databases need the additive migration; drag ordering across files and forms remains later work.
+
+## 2026-11-26 — Migrate assessment timestamps for form creation
+
+- Decision: add `assessments.created_at` to both the schema and existing-database startup/initializer migrations.
+- Reason: the form API returns creation timestamps, but the existing table lacked that column.
+- Consequence: restart the server or run `npm run db:init` before creating forms; current slice is `0.0.17`.
+
+## 2026-11-26 — Make form creation errors visible
+
+- Decision: parse the form-create response safely in the UI and return a clear server message when database creation fails.
+- Reason: the previous form screen could fail with an opaque JSON parsing error or no useful action for the admin.
+- Consequence: the admin must restart the server after backend changes; the current implementation is slice `0.0.14`.
+
+## 2026-11-26 — Separate admin form building from program entry
+
+- Decision: use a dedicated Forms card/screen and allow admins to choose form purpose and question input type.
+- Reason: tests, evaluations, and feedback have different purposes and need configurable components.
+- Consequence: admin-created forms now support Single choice, Short text, and Rating question records; detailed choice-option editing remains unverified/not implemented.
+
+## 2026-11-26 — Use cards for admin program entry
+
+- Decision: replace the admin program banner and tab bar with Applications, Sessions, Forms, and Materials cards.
+- Reason: give each program task a clear entry point and avoid dense navigation for non-technical users.
+- Consequence: each admin program task opens as a separate focused screen; Materials upload errors are shown to the user.
+
+## 2026-11-26 — Attach trainer file uploads to sessions
+
+- Decision: trainer uploads include the selected session ID, while Materials remains reviewable by admins at the program boundary.
+- Reason: retain the simple program material model while identifying which session a trainer used to upload a file.
+- Consequence: existing files can remain program-level with no session ID; newer trainer uploads can be associated with one session.
+
+## 2026-11-26 — Limit trainer work to sessions and files
+
+- Decision: remove trainer request/feedback navigation and use one Sessions screen for program/session date coordination and file upload.
+- Reason: trainers should not administer admissions or trainee forms.
+- Consequence: admin exclusively creates Test, Evaluation, and Feedback forms and manages program files; trainer session filtering by assignment remains unverified/not implemented.
+
+## 2026-11-26 — Use admissions data for trainer requests
+
+- Decision: trainer Requests read the same application, profile, account, and program records as the admissions workflow rather than joining session assignments.
+- Reason: trainer login must reliably show trainee requests even before sessions or trainer assignments exist.
+- Consequence: trainers can review and reject pending requests; assignment-based filtering is not implemented.
+
+## 2026-11-26 — Present trainee QR in an overlay
+
+- Decision: show the trainee attendance QR only after pressing `Show my QR`, in a centered card over a dark blurred background.
+- Reason: keep Profile compact while making the QR easy to present during check-in.
+- Consequence: closing the card returns to Profile; the current implementation is slice `0.0.8`.
+
+## 2026-11-26 — Keep program navigation inside the program
+
+- Decision: remove the outer Back-to-My-programs control and use only an arrow Back control from a content screen to the program menu.
+- Reason: keep navigation focused and avoid returning to an intermediate list while working inside a program.
+- Consequence: Profile owns the trainee QR action and logout action; the current implementation is slice `0.0.7`.
+
+## 2026-11-26 — Open approved programs directly
+
+- Decision: an approved program opened from Explore goes directly to its program menu; the program banner is omitted there and screen navigation uses an arrow Back control.
+- Reason: remove an unnecessary My programs intermediary and keep the program entry screen focused.
+- Consequence: My programs remains a list when opened from the trainee navigation, while Explore can open a specific program directly.
+
+## 2026-11-26 — Make trainee program actions separate screens
+
+- Decision: entering a program shows only Overview, Sessions, and Materials buttons; selecting one opens a focused screen with a Back control.
+- Reason: avoid stacking navigation and content on one screen for non-technical users.
+- Consequence: the former Schedule label is now Sessions, and attendance is shown in the Sessions table.
+
+## 2026-11-26 — Support trainee QR identity attendance collection
+
+- Decision: show a trainee identity QR in Profile and let an admin collect that QR from a program session.
+- Reason: support the requested office check-in workflow while retaining a manual fallback for browsers without camera QR decoding.
+- Consequence: the server validates that the scanned trainee is enrolled in the selected session's program before recording attendance.
+
+## 2026-11-26 — Use a vertical trainee program menu
+
+- Decision: present Overview, Schedule, and Materials as large vertical actions before showing program content.
+- Reason: reduce navigation complexity for non-technical trainees and give each screen one clear purpose.
+- Consequence: Files, Tests, Evaluations, and Feedback remain inside Materials; the current implementation is slice `0.0.2`.
+
+## 2026-11-26 — Version implementation slices visibly
+
+- Decision: label the current UI slice at the bottom of the sidebar, starting at `0.0.0` and incrementing through `0.0.100`.
+- Reason: make incremental implementation progress visible during review.
+- Consequence: future implementation tasks must update the displayed slice label and affected context records.
+
+## 2026-11-25 — Require live identities for admissions
+
+**Decision:** Load program/application lists from the authenticated API and require UUID program identity; remove demo/title fallback for submissions and block offline approval.
+
+**Reason:** Stale demo records and missing post-login loading produced invalid submissions and misleading approval confirmations. Program titles are not unique identities.
+
+**Consequences:** Load failures show an error and empty lists; reopening a page or focusing the window retries loading. Other prototype modules remain mock as recorded in current state.
+
+## 2026-11-25 — Document the empty repository baseline
+
+**Decision:** Create the context structure while marking product, architecture, UI, and code-convention details as `unverified`.
+
+**Reason:** Initial repository inspection found no application source, tests, configuration, or project documentation from which to make those claims.
+
+**Consequences:** The context files are useful for assistant workflow and evidence tracking, but they do not describe a product implementation yet. They must be updated as implementation evidence appears.
+
+## 2026-11-25 — Keep facts in one primary context file
+
+**Decision:** Use `current-state.md` for verified implementation status, `project-overview.md` for intended product scope, `architecture.md` for technical structure, and the remaining files for their named concerns.
+
+**Reason:** Prevent contradictory copies of the same fact and make assistant context selection predictable.
+
+**Consequences:** Cross-file references should link to the primary file rather than restating details.
+
+## 2026-11-25 — Adopt user-confirmed product requirements
+
+**Decision:** Replace unknown product intent with the planning record, while keeping implementation status separate. [User stories](../docs/user-stories.md) owns behavioral requirements; [Project overview](project-overview.md) indexes the other documents.
+
+**Reason:** The user supplied the roles, training workflows, approval policy, and subsequent refinements.
+
+**Consequences:** Context files can now describe intended work without guessing. This does not make any feature implemented. New assumptions and unanswered policy details remain explicitly labeled.
+
+## 2026-11-25 — Use the local-office architecture direction
+
+**Decision:** Adopt the planned environment in [Architecture](architecture.md), superseding the earlier hosted Nhost proposal.
+
+**Reason:** The user requested local PostgreSQL with the app on an office computer and phones connecting over Wi-Fi.
+
+**Consequences:** Local backend, authentication, storage, networking, backup, and operator setup must be designed and verified; hosted Nhost services cannot be presumed available.
+
+## 2026-11-25 — Preserve minimal UI scope
+
+**Decision:** Follow the user's [UI direction](ui-context.md) and proposed [Screen inventory](../docs/screens-list.md).
+
+**Reason:** The user explicitly requested the simplest minimum interface.
+
+**Consequences:** Screen design should prioritize operational tasks over decorative dashboards. Component choices are proposals until installed and verified.
+
+## 2026-11-25 — Separate current profile data from submission history
+
+**Decision:** Show current profile data on active applications while retaining historical submission snapshots, as described in US-03 in [User stories](../docs/user-stories.md).
+
+**Reason:** The user requested both updated profile details and previous application/rejection history.
+
+**Consequences:** This is a documented design interpretation, not existing persistence behavior. The schema must avoid overwriting historical snapshots when a profile changes.
+
+## 2026-11-25 — Deliver planning documents and a draft manual
+
+**Decision:** Create the eight requested planning documents under `docs/`, label the manual as planned, and keep detailed business rules in one main file.
+
+**Reason:** The user requested Markdown files, while repository inspection still found documentation only.
+
+**Consequences:** Future assistants must read the relevant documents before implementation and validate manual instructions against the eventual app before treating them as operational guidance.
+
+## 2026-11-25 — Build the first frontend slice with a browser-local prototype boundary
+
+**Decision:** Implement the initial React/Vite UI with seeded demo records and browser `localStorage`, alongside the PostgreSQL schema, while the backend connection remains to be built.
+
+**Reason:** The repository was empty and did not contain a selected backend framework or configured database connection; a visible, testable first version could still establish the role flows and minimal UI.
+
+**Consequences:** The prototype is not multi-device or production persistence. Browser-local actions must not be described as working PostgreSQL behavior. The next implementation task must replace the local data boundary with authenticated backend operations.
+
+## 2026-11-25 — Add the first local PostgreSQL API slice
+
+**Decision:** Use Express with `pg` for the initial local backend and expose health, published-program reads, application reads, and admin decision operations.
+
+**Reason:** The project already selected local PostgreSQL and needed a small real persistence boundary before implementing the remaining workflows.
+
+**Consequences:** `npm run db:init` and `npm run server` are now the local development path. The API has no authentication yet, so it must remain a development-only boundary until account/session and role authorization are added.
+
+## 2026-11-25 — Make database initialization self-creating
+
+**Decision:** `npm run db:init` connects to the PostgreSQL maintenance database when the configured application database is missing, creates the application database, and then applies the schema and seed programs.
+
+**Reason:** A fresh local PostgreSQL installation reported `database "myanseed" does not exist`, preventing the documented setup command from working.
+
+**Consequences:** The command now works without a separate `createdb` step, provided the PostgreSQL account can create databases. It still requires a reachable PostgreSQL server and suitable local credentials.
+
+## 2026-11-25 — Create fresh databases from template0
+
+**Decision:** The initializer uses `CREATE DATABASE ... TEMPLATE template0` when the application database does not exist.
+
+**Reason:** PostgreSQL reported that `template1` had collation version 2.43 while the operating system provided 2.44, so creating a database from the default template failed.
+
+**Consequences:** Fresh myanSEED databases avoid copying stale `template1` collation metadata. Existing PostgreSQL installations may still need their template databases refreshed separately for other database-management operations.
+
+## 2026-11-25 — Use database-backed local sessions
+
+**Decision:** Store hashed session tokens in PostgreSQL and send the raw token as an HttpOnly cookie. Seed one admin account during database initialization.
+
+**Reason:** The app needs a real local login boundary before role-specific data can be exposed. The office setup has no external identity provider.
+
+**Consequences:** `npm run db:init` creates the default local admin account (`admin@myanseed.local` / `admin1234` unless environment variables override it). This credential is for local development and must be changed before office use. Trainee signup is currently API-only; the UI still needs to be added.
+
+## 2026-11-25 — Keep UI copy minimal
+
+**Decision:** Reduce navigation labels, headings, helper text, buttons, and status copy to short words and phrases where the meaning is clear.
+
+**Reason:** The user requested the simplest UI with fewer words.
+
+**Consequences:** The interface is faster to scan on phones. Error, permission, and required-action messages may remain longer when clarity requires them.
+
+## 2026-11-25 — Keep main screens free of helper text
+
+**Decision:** Remove descriptive helper paragraphs from main screen headers and empty states. Keep only labels, actions, status, validation, and error messages.
+
+**Reason:** The user requested an even simpler overall UI.
+
+**Consequences:** The interface has less visual noise and is faster to scan. Longer guidance belongs in the user manual or appears only when an action fails or needs clarification.
+
+## 2026-11-25 — Submit trainee applications from the program list
+
+**Decision:** Add a short application form containing the trainee's reason for joining. The backend derives the trainee identity and profile from the authenticated account.
+
+**Reason:** Profile fields are already collected during trainee signup and should be reused instead of repeated in each application form.
+
+**Consequences:** Applications are stored as `pending`, require an authenticated trainee, and enforce published-program/date rules. Rejected, needs-changes, and withdrawn records can be resubmitted through the same application record; revision history UI remains future work.
+
+## 2026-11-25 — Connect the program editor to PostgreSQL
+
+**Decision:** Admin program create/edit actions use authenticated PostgreSQL API routes when the database is available; the prototype keeps a browser fallback only when the API is offline.
+
+**Reason:** The program editor previously showed a notice instead of saving.
+
+**Consequences:** Program changes now persist in the local database for signed-in admins. Eligibility, learning objectives, dates, capacity, cover images, and full application-window editing remain future form fields.
+
+## 2026-11-25 — Make auth-table upgrades safe for existing local databases
+
+**Decision:** Server startup runs `CREATE TABLE IF NOT EXISTS auth_sessions` before accepting requests.
+
+**Reason:** Existing local databases created before authentication produced a missing-relation error during login.
+
+**Consequences:** Restarting `npm run server` upgrades that specific missing table automatically. `npm run db:init` remains the complete schema and seed command for fresh or maintained databases.
+
+## 2026-11-25 — Use text-only product branding and applied-programs navigation
+
+**Decision:** Replace the logo-style sidebar/login brand with “Training Management System” and add a trainee “My programs” screen driven by existing applications.
+
+**Reason:** The user requested the simplest UI and a clear place for programs the trainee has applied to.
+
+**Consequences:** The applied-programs screen is a status view for applications; full enrolled-program details and session actions remain separate future work.
+
+## 2026-11-25 — Start trainees in Explore and group admin reporting
+
+**Decision:** Remove the trainee Home entry, make Explore the trainee starting screen, and organize admin reporting by program with Activity, Outcomes, Trainees, and Results tabs. Separate People into Trainees and Trainers with search and group filtering.
+
+**Reason:** The user requested a direct trainee workflow and a program-level view of training activity, outcomes, people, and results.
+
+**Consequences:** Reports currently use available program, session, and application data. Assessment results are empty until assessment storage is connected.
+
+## 2026-11-25 — Bound admin workflows to programs
+
+**Decision:** Make Applications, Sessions, Tests, and Feedback program-level tabs, with admin assessment creation inside the selected program.
+
+**Reason:** The user requested program-bounded applications and sessions and program-specific tests, evaluations, and feedback.
+
+**Consequences:** The former top-level admin Applications and Sessions navigation entries are removed. Assessment questions, answers, results, and feedback submission still require later slices.
+
+## 2026-11-25 — Keep QR check-in inside program sessions
+
+**Decision:** Add QR opening to each program's Sessions tab, with five-minute token expiry and enrollment-checked trainee attendance.
+
+**Reason:** The user requested check-in in the program-bound session workflow.
+
+**Consequences:** Admin controls QR display per session. Attendance correction and automatic absence marking remain future work.
+
+## 2026-11-26 — Consolidate trainee program materials
+
+**Decision:** Combine Files, Tests, Evaluations, and Feedback under one Materials tab for each trainee program.
+
+**Reason:** The user requested one program materials area instead of separate top-level content tabs.
+
+**Consequences:** Files are connected to the existing material service. Tests, evaluations, and feedback sub-tabs are present but their trainee submission flows remain future work.
+
+## 2026-11-25 — Load trainee program schedules by enrollment
+
+**Decision:** The trainee program Schedule tab reads sessions through an authenticated enrollment-scoped API route.
+
+**Reason:** The program detail screen was showing browser-default tabs and demo schedule data instead of the program's local records.
+
+**Consequences:** Only enrolled trainees receive session rows. Session management and attendance actions remain separate workflows.
+
+## 2026-11-26 — Assign trainers at program level
+
+- Decision: add `program_trainers` as the source of truth for trainer eligibility and display.
+- Reason: trainers need to create sessions only for programs assigned by an admin.
+- Consequence: program assignment is separate from session attendance and can be reused by multiple sessions.
+
+## 2026-11-26 — Allow accepted trainees to view assigned content
+
+- Decision: treat `offered` and `enrolled` enrollment states as content access for files, forms, and sessions.
+- Reason: admin acceptance already makes the program visible, so its attached learning content must not disappear until a separate confirmation step.
+- Consequence: QR attendance remains restricted to enrolled trainees.
+
+## 2026-11-26 — Separate trainer work screens
+
+- Decision: use distinct trainer screens for assigned programs, session creation, session list, and feedback.
+- Reason: each trainer task needs a clear single-purpose screen.
+- Consequence: feedback remains a placeholder until feedback records are connected.
+
+## 2026-11-26 — Combine program materials and attendance
+
+- Decision: place files and form types in one Materials workspace and make Attendance a separate program screen.
+- Reason: admins need one place to organize learning content and a focused screen for check-in operations.
+- Consequence: current material ordering is client-side; persistent ordering is later work.
+
+## 2026-11-26 — Separate attendance scanning from attendance records
+
+- Decision: use separate Scan and Record routes/screens; delay refresh after a scan by three seconds.
+- Reason: scanning and reviewing records are different admin tasks, and the pause makes the saved result visible after each scan.
+- Consequence: export is CSV in this slice; XLSX remains a later enhancement.
+
+## 2026-11-26 — Open attendance directly on Scan
+
+- Decision: Attendance defaults to the QR Scan screen; Records is a top-right action.
+- Reason: scanning is the primary attendance task and should require no intermediate menu.
+- Consequence: records remain a separate screen with its own Back and export actions.
+
+## 2026-11-26 — Make attendance scanning immediate
+
+- Decision: start the camera screen immediately and use a two-panel layout with output beside it.
+- Reason: reduce interaction steps for admin check-in.
+- Consequence: camera permission or unsupported-browser states are shown only when they occur.
+
+## 2026-11-26 — Keep Attendance as a dedicated program destination
+
+- Decision: retain Attendance as its own admin program menu destination, opening directly to Scan.
+- Reason: attendance operations should not be hidden inside Sessions or Materials.
+
+## 2026-11-26 — Restore attendance route render component
+
+- Decision: keep Attendance as a dedicated component between the admin program route and QR scanner.
+- Reason: the route referenced a missing component after the scan layout refactor, causing a blank React render.
+
+## 2026-11-26 — Reuse trainee profile QR in applications
+
+- Decision: generate application QR cards from the same `myanseed:trainee:<id>` value used by trainee Profile.
+- Reason: admins must scan the same identity QR regardless of where it is displayed.
+- Consequence: the application card adds printable identity labels and a PNG download.
+
+## 2026-11-26 — Download printable QR identity cards
+
+- Decision: render the QR and identity fields into one PNG card for download.
+- Reason: a raw QR image does not identify the trainee or program when printed.
+- Consequence: downloaded cards are image files and can be printed or saved locally.
+
+## 2026-11-26 — Add public user IDs
+
+- Decision: assign role-prefixed year IDs: `ADM`, `TRN`, and `TRR`, followed by a four-digit sequence.
+- Reason: UUIDs are useful internally but not practical for printed trainee and staff records.
+- Consequence: IDs are persistent display identifiers; the database UUID remains the internal key.
+
+## 2026-11-26 — Print public identity and generated program on QR cards
+
+- Decision: display the public account ID and full generating program name on every application QR card/download.
+- Reason: printed QR cards must identify both the trainee and the program context.
+- Consequence: the QR payload stays unchanged for scanner compatibility.
+
+## 2026-11-26 — Standardize public ID order
+
+- Decision: use `YYYY-ROLE-NNNN`, such as `2026-TRN-0001`.
+- Reason: the year-first format is easier to sort and matches the requested printed identifier.
+- Consequence: initialization rewrites/backfills display IDs while internal UUID references remain unchanged.
+
+## 2026-11-26 — Never print internal UUIDs on QR cards
+
+- Decision: application QR cards print only the formatted public ID and never fall back to the database UUID.
+- Reason: the public ID is the user-facing identifier requested for printed cards.
+- Consequence: accounts must be migrated before cards can show an ID.
+
+## 2026-11-26 — Keep pending applications out of program content
+
+- Decision: only approved, accepted, or enrolled application states can open a trainee program.
+- Reason: program content should not be available before admin approval.
+- Consequence: pending applications remain visible with a Pending action/status on Explore.
+
+## 2026-11-26 — Add program preview images
+
+- Decision: store admin-uploaded PNG, JPG, or WebP program covers locally and show them in rectangular cards.
+- Reason: programs need a visual entry card similar to the provided reference.
+- Consequence: covers are local files and limited to 8 MB; image replacement is supported through Edit.
+
+## 2026-11-26 — Include cover metadata in program reads
+
+- Decision: include `cover_file_key` in published program responses.
+- Reason: the frontend cannot request the cover route without knowing a program has an uploaded cover.
+- Consequence: the existing local cover route remains the image source.
+
+## 2026-11-26 — Standardize spatial and concentric geometry
+
+- Decision: add shared 8pt spacing tokens, 44px touch targets, pill controls, and explicit nested-radius calculations.
+- Reason: improve consistency, optical balance, and mobile usability across the minimal UI.
+- Consequence: the existing stylesheet's component rules are progressively normalized through shared overrides.
+
+## 2026-11-26 — Share program card visual language across roles
+
+- Decision: use the admin rectangular program card geometry for trainer and trainee program lists.
+- Reason: users should recognize the same program object regardless of role.
+- Consequence: role-specific actions remain different while layout and visual hierarchy match.
+
+## 2026-11-26 — Match program card structure, not only styling
+
+- Decision: reuse the Admin program image-block markup for all role cards.
+- Reason: shared CSS alone left different markup visibly inconsistent.
+- Consequence: future card changes can be made once against the shared anatomy.
+
+## 2026-11-26 — Match shared program card grid containers
+
+- Decision: use the same responsive card grid for Admin, trainer, and trainee program lists.
+- Reason: matching card internals was insufficient while the parent list still forced one full-width column.
+- Consequence: card count per row now adapts consistently to available width.
+
+## 2026-11-26 — Use uploaded covers in every role card
+
+- Decision: all program cards load `/api/programs/:id/cover` when `cover_file_key` exists.
+- Reason: trainee and trainer cards previously rendered only initials despite sharing the Admin card styling.
+- Consequence: missing covers continue to use a simple initial fallback.
+
+## 2026-11-26 — Drag material components directly
+
+- Decision: use native drag-and-drop cards with six-dot handles instead of move buttons.
+- Reason: the admin requested a minimal control surface that communicates drag affordance visually.
+- Consequence: order is currently held in the open screen and needs a persistence endpoint later.
+
+## 2026-11-26 — Attribute uploaded program files
+
+- Decision: store and display the uploader profile name on shared material rows.
+- Reason: trainees and trainers need to know who posted a program file.
+- Consequence: trainer uploads are restricted to programs assigned to that trainer.
+
+## 2026-11-26 — Normalize incomplete API records safely
+
+- Decision: apply defaults when program/application status values are missing.
+- Reason: one malformed or legacy row should not blank the entire application.
+- Consequence: missing application status displays as Pending until corrected in the database.
+
+## 2026-11-26 — Link sessions, attendance, and trainer workspace
+
+- Decision: make sessions the boundary for attendance and expose read-only attendance to assigned trainers.
+- Reason: QR check-in must update one explicit session, while trainers need live visibility without attendance editing permission.
+- Consequence: admins select the session before scanning; trainers cannot create or alter attendance records.
+
+## 2026-11-26 — Persist admin session card order
+
+- Decision: store session order in `sessions.sort_order` and update it from six-dot drag handles.
+- Reason: admins need direct mouse ordering without move buttons.
+- Consequence: existing sessions default to order zero and then retain the first saved drag order.
+
+## 2026-11-26 — Simplify trainer workspace to three tasks
+
+- Decision: keep only My programs, My sessions, and Materials in trainer navigation.
+- Reason: session editing and shared file work are the trainer's primary responsibilities; attendance editing belongs to admins.
+- Consequence: session cards are editable, while trainer attendance controls are removed.
+
+## 2026-11-26 — Use detailed multi-file material uploads
+
+- Decision: allow up to 20 files per picker selection, 100 MB each, with display name, author, and license metadata.
+- Reason: trainer uploads need clearer limits, accepted types, and attribution.
+- Consequence: existing material rows have optional metadata and continue to display their original filename when absent.
+
+## 2026-11-26 — Separate management visibility from trainee publication
+
+- Decision: return all programs to management/assignment views while trainee Explore continues to show only published programs.
+- Reason: admins and assigned trainers need to manage draft programs, but trainees must not browse unpublished programs.
+- Consequence: new admin programs default to Published for immediate availability; existing drafts require an explicit publish edit.
+
+## 2026-11-26 — Use two-column scrollable program lists
+
+- Decision: program lists use two columns with a vertical scroll region, switching to one column on narrow screens.
+- Reason: keep program browsing compact and consistent while supporting multiple programs.
+- Consequence: long lists scroll inside the program area rather than expanding the whole page.
+
+## 2026-11-26 — Enlarge program feature cards
+
+- Decision: use larger 24px-radius program cards with a 280px preview area.
+- Reason: the previous two-column cards were too small for program browsing and image recognition.
+- Consequence: fewer cards may be visible at once, but list scrolling remains available.
+
+## 2026-11-26 — Increase program row separation
+
+- Decision: use a 32px row gap and 16px column gap for program card grids.
+- Reason: adjacent large cards visually touched at the top and bottom.
+- Consequence: long lists use more vertical space but remain scrollable.
+
+## 2026-11-26 — Stabilize program card geometry
+
+- Decision: use block card layout, 16:10 image ratio, and max-content grid rows.
+- Reason: inherited flex rules and a constrained scroll container caused clipping and apparent overlap.
+- Consequence: card height follows content while image proportions remain fixed.
+
+## 2026-11-26 — Let program pages scroll naturally
+
+- Decision: remove the program grid's fixed viewport height and internal overflow.
+- Reason: the constrained scroll region created a white clipping area over lower cards.
+- Consequence: the document handles vertical scrolling while the grid keeps two columns.
+
+## 2026-11-26 — Use question-card form editing
+
+- Decision: separate form metadata from numbered question cards with visible options and required state.
+- Reason: the previous one-line inline editor was difficult to scan and did not resemble a usable form builder.
+- Consequence: existing question storage is reused; editing/deleting already-saved questions remains a later API task.
+
+## 2026-11-26 — Separate Resources from Assessments
+
+- Decision: use Resources for trainer files and Assessments for tests, exercise files, evaluations, and feedback.
+- Reason: the previous four always-visible draggable sections mixed uploaded resources with form creation.
+- Consequence: assessment creation is explicit and exercise files reuse the existing file storage path.
+
+## 2026-11-26 — Separate Resources and Assessments destinations
+
+- Decision: expose Resources and Assessments as independent admin program screens.
+- Reason: files and assessment workflows have different purposes and should not be hidden under a generic Materials screen.
+- Consequence: assessment review is being built against a dedicated submissions endpoint.
+
+## 2026-11-26 — Keep dedicated content screens single-purpose
+
+- Decision: do not repeat Resources navigation on Assessments or Assessments navigation on Resources.
+- Reason: each program destination already has a clear purpose and duplicate tabs created visual confusion.
+- Consequence: switching happens through the program menu/back navigation.
+
+## 2026-11-26 — Separate trainee and trainer content destinations
+
+- Decision: expose Resources and Assessments as separate destinations for trainee and trainer program views.
+- Reason: keep the same single-purpose information architecture across all roles.
+- Consequence: each role uses the existing APIs but no longer needs a combined Materials screen.
+
+## 2026-11-26 — Dedicated assessment review and actions
+
+- Decision: keep assessment actions behind a three-dot menu and open review in a separate screen.
+- Reason: avoid clutter while giving admins both aggregate response comparison and individual response inspection.
+- Consequence: assessment definitions can now be edited or deleted through admin API endpoints; question-level editing remains separate.
+
+## 2026-11-26 — Confirm destructive assessment deletion
+
+- Decision: use a dedicated red confirmation card for assessment deletion and explicitly delete dependent responses/questions first.
+- Reason: deletion is destructive and existing local databases may not have reliable cascade behavior.
+- Consequence: admins receive a clear second confirmation and deletion errors return the database message for diagnosis.
+
+## 2026-11-26 — Keep destructive UI state local
+
+- Decision: render assessment deletion confirmation only within assessment management.
+- Reason: placing it in the shared Programs component caused an undefined state reference and crashed the app.
+- Consequence: program browsing no longer depends on assessment action state.
+
+## 2026-11-26 — Separate assessment review views
+
+- Decision: use All for aggregate response comparison and Individual for readable trainee responses, with export choices on the review screen.
+- Reason: admins need both a quick comparison and detailed inspection without mixing the two views.
+- Consequence: local exports are generated client-side; Excel-compatible export remains a CSV-compatible file until a spreadsheet writer is added.
+
+## 2026-11-26 — Trainer workspace is the primary navigation
+
+- Decision: keep My programs, My sessions, Resources, and Assessments as the trainer workspace tabs; label the sidebar entry Workspace.
+- Reason: the four workflow destinations should be visible together without showing a duplicate Sessions label.
+- Consequence: Profile remains the only separate trainer sidebar destination.
+
+## 2026-11-26 — Put trainer workflow in main navigation
+
+- Decision: make My programs, My sessions, Resources, and Assessments the trainer’s main sidebar navigation entries.
+- Reason: these are the trainer’s primary work areas and should not be nested inside a workspace page.
+- Consequence: the trainer workspace no longer renders a duplicate in-content tab bar.
+
+## 2026-11-26 — Route trainer work areas explicitly
+
+- Decision: map trainer main navigation to `/trainer/my-programs`, `/trainer/my-sessions`, `/trainer/resources`, and `/trainer/assessments`.
+- Reason: each trainer work area should have a stable browser destination and changing navigation must update the mounted workspace.
+- Consequence: client-side navigation works without a server route change; direct reload/deep-link behavior is unverified.
+
+## 2026-11-26 — Use role-prefixed client paths
+
+- Decision: use role-prefixed paths for admin, trainer, and trainee navigation.
+- Reason: each role’s primary destinations should have stable, understandable browser locations.
+- Consequence: navigation updates the browser URL through the SPA history API; server fallback/deep reload behavior remains unverified.
+
+## 2026-11-26 — Keep contextual menus outside clipped containers
+
+- Decision: allow assessment list overflow and use a higher menu stacking order.
+- Reason: the three-dot action menu must remain fully visible beyond the rounded list boundary.
+- Consequence: the menu is no longer visually cut off by the list card.
+
+## 2026-11-26 — Open assessment menus upward
+
+- Decision: anchor the assessment action menu above its trigger.
+- Reason: opening downward caused the menu to collide with the rounded list boundary.
+- Consequence: menu actions remain visible within the available card area.
+
+## 2026-11-26 — Elevate assessment action menus
+
+- Decision: give the contextual menu and buttons an explicit stacking layer and visible colors.
+- Reason: the menu shell was visible while its action content was hidden by surrounding layout rules.
+- Consequence: the Edit and Delete actions should remain readable above the assessment list.
+
+## 2026-11-26 — Use dedicated trainee assessment screens
+
+- Decision: open a trainee assessment as a full-screen form instead of a modal.
+- Reason: assessments are primary training tasks and need enough space for questions and clear completion flow.
+- Consequence: the trainee returns to the assessment list through the form’s single back control.
+
+## 2026-11-26 — Paginate and confirm assessment submission
+
+- Decision: show three questions per trainee assessment page and require a final confirmation before saving.
+- Reason: keep forms readable on small screens and prevent accidental final submission.
+- Consequence: trainees can move between pages before choosing Completed; confirmed submissions remain final according to the existing API behavior.
+
+## 2026-11-26 — Make assessment submission status persistent
+
+- Decision: derive Submitted status from `assessment_submissions` and show it on trainee assessment cards.
+- Reason: trainees need clear confirmation that a one-time form was completed and cannot be reopened.
+- Consequence: the API returns a trainee-specific submitted flag while admin responses remain unaffected.
+
+## 2026-11-26 — Use the nearest content back control
+
+- Decision: hide the parent program back button while a trainee is inside Resources or Assessments.
+- Reason: nested back controls caused duplicate navigation actions.
+- Consequence: the dedicated content screen controls the return to the program menu; resources also expose an explicit Download action.
+
+## 2026-11-26 — Anchor admin assessment actions beside the trigger
+
+- Decision: position Edit/Delete beside the three-dot button instead of outside the assessment row.
+- Reason: upward and downward overlays were being hidden by surrounding card geometry.
+- Consequence: the action panel stays within the row’s visible stacking area.
+
+## 2026-11-26 — Edit assessments through the form builder
+
+- Decision: route assessment Edit to the same question-card editor used for form creation.
+- Reason: changing only title and instructions did not allow admins to maintain the actual assessment components.
+- Consequence: saved question prompts, input types, options, and required flags can be updated through the admin API.
+
+## 2026-11-26 — Bind review insights to questions
+
+- Decision: show response summaries per question and pair individual answers with their question text.
+- Reason: aggregate raw values and JSON blobs were difficult to interpret in the assessment context.
+- Consequence: admin review now depends on both submission and question data and remains readable without Google Forms styling.
+
+## 2026-11-26 — Treat exercises as file assessments
+
+- Decision: represent an Exercise file as an assessment and store the trainee upload as its one-time submission.
+- Reason: exercises require trainee file input rather than admin-uploaded resource content.
+- Consequence: exercise creation shares assessment publishing/open rules; admin download of submitted exercise files remains a next step.
+
+## 2026-11-26 — Separate People role screens
+
+- Decision: use separate trainee and trainer People destinations with role-specific rows.
+- Reason: the two account types have different management actions and should not be mixed in one list.
+- Consequence: trainees are sourced from application data; trainer accounts remain sourced from the admin trainer endpoint.
+
+## 2026-11-26 — Remove combined People navigation
+
+- Decision: expose Trainees and Trainers as separate admin main navigation entries.
+- Reason: account lists must use their own identity data and should not be mixed with application records.
+- Consequence: trainee and trainer screens have independent endpoints and role-specific actions.
+
+## 2026-11-26 — Keep role filters usable
+
+- Decision: use a two-column Search and group-filter layout that collapses on small screens.
+- Reason: the previous flex sizing collapsed the search field into a small empty rectangle.
+- Consequence: both account screens now expose the same usable filtering controls.
+
+## 2026-11-26 — Use simple responsive People filters
+
+- Decision: use a flex-based Search and group-filter row with a fixed filter width.
+- Reason: grid sizing produced a collapsed search rectangle in the rendered UI.
+- Consequence: the controls keep predictable widths on desktop and stack on mobile.
+
+## 2026-11-26 — Provide account-level trainee QR cards
+
+- Decision: add QR display/download to the admin Trainees screen without attaching a program.
+- Reason: attendance identity belongs to the trainee account, while program-specific QR cards are handled in program applications.
+- Consequence: the account QR uses the same trainee identity payload and public ID format.
+
+## 2026-11-26 — Reuse trainee QR for sign-in
+
+Superseded by the separate-credential decision below in slice 0.0.82.
+
+- Decision: accept the existing trainee QR payload for trainee-only sign-in and issue the existing session cookie.
+- Reason: previously issued profile, admin, and program QR cards must work with the new login screen.
+- Consequence: possession of a copied QR grants account access until the account is disabled; QR rotation or a second factor would require a separate product decision.
+
+## 2026-11-26 — Keep login focused on sign-in
+
+- Decision: remove the product title and visible local admin credentials from the login and QR login screens, and center the authentication heading.
+- Reason: the login card should present the action clearly without exposing development-only credentials in the public interface.
+- Consequence: local administrators must use credentials supplied through the development setup or password-management process; the login screen does not display them.
+
+## 2026-11-26 — Separate login credentials from attendance identity
+
+- Decision: attendance identity never authenticates; personal login uses a random 256-bit token, issued only to the signed-in trainee and stored as a SHA-256 hash. Issuance replaces that account's previous token.
+- Reason: users show attendance cards to admins, while login credentials must remain private, as requested.
+- Consequences: existing attendance cards cannot sign in. Trainees initially use email/password to create and privately save a login QR. Hash-only storage requires explicit creation of a replacement after leaving the profile; existing authenticated sessions are not revoked by replacement. See [current behavior](current-state.md#slice-0082--separate-private-login-and-attendance-qr).
+
+## 2026-11-26 — Decode QR camera frames without a native browser detector
+
+- Decision: share a bundled `jsqr` camera implementation between sign-in and attendance, with explicit playback, bounded frame size, sequential scanning, cleanup, and retry controls.
+- Reason: requiring `BarcodeDetector` prevented camera startup in browsers that could capture video but lacked that decoder; separate loops also had inconsistent cleanup and retry behavior.
+- Consequences: the frontend bundle includes the decoder and decoding stays on the device. Browser camera permission and secure-context requirements still apply; office HTTPS configuration remains outside this fix. See [current behavior and verification](current-state.md#slice-0083--repair-qr-camera-scanning).
+## 2026-11-27 — Use Prettier for source formatting
+
+- Decision: use Prettier as a development-only formatter, with `npm run format` and `npm run format:check` covering application source, tests, scripts, and HTML.
+- Reason: the prior compressed one-line JSX and CSS made routine review and maintenance difficult.
+- Consequence: formatting runs during development only and does not add code to the production bundle. Formatting does not establish a runtime performance improvement; no benchmark was run.
+
+## 2026-11-27 — Let assigned trainers read assessment content and submissions
+
+- Decision: trainers may read published test titles, instructions, questions, choices, and submitted answers for programs assigned to them. Trainers may not manage assessments, access answer keys, score, or finalize results.
+- Reason: trainers need to see assessment content and already submitted answers for their teaching programs, while form administration and scoring remain restricted.
+- Consequence: assessment, question, and submission read endpoints verify trainer assignment; the trainer UI displays the content and answers read-only.
+

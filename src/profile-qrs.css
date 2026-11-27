@@ -1,0 +1,50 @@
+.profile-qr-stack {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.profile-qr-choice {
+  width: 100%;
+  padding: 16px;
+  border: 1px solid #dededb;
+  border-radius: 16px;
+  background: #fff;
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+}
+.profile-qr-choice h3,
+.profile-qr-choice p {
+  margin: 0;
+}
+.profile-qr-choice p,
+.profile-qr-choice small {
+  line-height: 1.5;
+}
+.profile-qr-choice small {
+  color: #666;
+}
+.qr-overlay .profile-qr-dialog {
+  padding: 24px;
+  gap: 16px;
+  border-radius: 24px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+.profile-qr-dialog h3 {
+  padding-inline: 24px;
+  text-align: center;
+}
+/* Inner image radius = outer 24px - padding 24px = 0px. */
+.qr-overlay .profile-qr-dialog img {
+  border-radius: 0;
+  width: min(100%, 300px);
+  height: auto;
+}
+.profile-qr-choice .button,
+.profile-qr-dialog button,
+.profile-qr-dialog a {
+  min-width: 44px;
+  min-height: 44px;
+}

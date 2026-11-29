@@ -3,6 +3,7 @@ import pg from "pg";
 import { parse } from "pg-connection-string";
 import bcrypt from "bcryptjs";
 import { loginQrSchema } from "../server/qr-login.js";
+import { walletSchema } from "../server/wallet.js";
 
 const { Client } = pg;
 const connectionString =
@@ -35,6 +36,7 @@ if (existing.rows[0].exists) {
     `alter table profiles add column if not exists city text not null default ''`,
   );
   await client.query(loginQrSchema);
+  await client.query(walletSchema);
   await client.query(
     `alter table accounts add column if not exists public_id text`,
   );
@@ -109,6 +111,7 @@ if (existing.rows[0].exists) {
     await fs.readFile(new URL("../db/schema.sql", import.meta.url), "utf8"),
   );
 }
+await client.query(walletSchema);
 const adminEmail = process.env.ADMIN_EMAIL || "admin@myanseed.local";
 const adminPassword = process.env.ADMIN_PASSWORD || "admin1234";
 const adminHash = await bcrypt.hash(adminPassword, 10);

@@ -641,6 +641,12 @@
 - Reason: opening downward caused the menu to collide with the rounded list boundary.
 - Consequence: menu actions remain visible within the available card area.
 
+## 2026-11-29 — Gate paid training enrollment through wallet point payment
+
+- Decision: paid programs store `program_type` (`free` or `paid`) and `price_points` on programs; applications carry `paid_at` and `paid_points`; payment deducts wallet points and writes a `program_payment` transaction.
+- Reason: paid training should be paid in the trainee's own MyanSEED points, with the admin supplying the points via minting.
+- Consequence: payment is required before a paid program shows as payable; admin minting and trainee point transfers remain the supply path for the wallet.
+
 ## 2026-11-26 — Elevate assessment action menus
 
 - Decision: give the contextual menu and buttons an explicit stacking layer and visible colors.

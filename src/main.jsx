@@ -14,6 +14,7 @@ import {
   Users,
   Settings,
   X,
+  Wallet as WalletIcon,
 } from "lucide-react";
 import "./styles.css";
 import "./brand.css";
@@ -21,6 +22,7 @@ import QRCode from "qrcode";
 import QrLogin from "./QrLogin.jsx";
 import AttendanceScanner from "./AttendanceScanner.jsx";
 import ProfileQrs from "./ProfileQrs.jsx";
+import Wallet from "./Wallet.jsx";
 
 const initial = {
   programs: [
@@ -111,6 +113,7 @@ const nav = {
     ["browse", "Explore", BookOpen],
     ["my-programs", "My programs", BookOpen],
     ["profile", "Profile", UserRound],
+    ["wallet", "Wallet", WalletIcon],
   ],
 };
 
@@ -263,7 +266,9 @@ function App() {
                 ? "explore"
                 : p === "my-programs"
                   ? "my-programs"
-                  : p;
+                  : p === "wallet"
+                    ? "wallet"
+                    : p;
       const path = `/${role}/${label}`;
       window.history.pushState({}, "", path);
       setRoute(path);
@@ -344,7 +349,7 @@ function App() {
           >
             Sign out
           </button>
-          <small className="slice-version">Slice 0.0.100</small>
+          <small className="slice-version">Slice 0.0.101</small>
         </div>
       </aside>
       {open && (
@@ -443,9 +448,14 @@ function App() {
             />
           )}
           {page === "my-programs" && (
-            <MyPrograms data={data} initialId={openProgramId} />
+            <MyPrograms
+              data={data}
+              initialId={openProgramId}
+              notice={setNotice}
+            />
           )}
           {page === "profile" && <Profile account={account} role={role} />}
+          {page === "wallet" && <Wallet account={account} notice={setNotice} />}
         </div>
       </main>
     </div>
@@ -1952,7 +1962,7 @@ function Table({ title, description, rows }) {
     </>
   );
 }
-function MyPrograms({ data, initialId }) {
+function MyPrograms({ data, initialId, notice }) {
   const [selected, setSelected] = useState(
     () =>
       data.programs.find(
@@ -1975,6 +1985,7 @@ function MyPrograms({ data, initialId }) {
         <ProgramTabs
           program={selected}
           data={data}
+          notice={notice}
           back={() => setSelected(null)}
         />
       ) : (
@@ -2027,12 +2038,45 @@ function MyPrograms({ data, initialId }) {
     </>
   );
 }
-function ProgramTabs({ program, data }) {
+function ProgramTabs({ program, data, notice }) {
   const [tab, setTab] = useState("menu");
   const [sessions, setSessions] = useState([]);
   const [materials, setMaterials] = useState([]);
   const [assessments, setAssessments] = useState([]);
   const [trainers, setTrainers] = useState([]);
+  const [payLoading, setPayLoading] = useState(false);
+  const application = data.applications.find(
+    (a) =>
+      String(a.program_id) === String(program.id) ||
+      a.program === program.title,
+  );
+  const isPaidProgram =
+    program.program_type === "paid" && Number(program.price_points || 0) > 0;
+  const alreadyPaid = Boolean(application?.paid_at);
+  const paymentDue =
+    isPaidProgram &&
+    !alreadyPaid &&
+    application &&
+    ["Approved", "Accepted", "Enrolled"].includes(application.status);
+  const payForProgram = async () => {
+    if (!application) return;
+    setPayLoading(true);
+    try {
+      const response = await fetch(`/api/applications/${application.id}/pay`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ points: Number(program.price_points) }),
+      });
+      const body = await response.json();
+      if (!response.ok)
+        return notice(body.error || "Could not pay for program");
+      notice(`Paid ${body.paidPoints} points for ${body.program}`);
+    } catch {
+      notice("Could not pay for program");
+    } finally {
+      setPayLoading(false);
+    }
+  };
   useEffect(() => {
     fetch(`/api/programs/${program.id}/trainers`)
       .then((r) => (r.ok ? r.json() : []))
@@ -2109,6 +2153,30 @@ function ProgramTabs({ program, data }) {
                 </p>
               ) : (
                 <p>No marked assessments</p>
+              )}
+              {paymentDue && (
+                <div className="pay-card">
+                  <h4>Program fee</h4>
+                  <p>
+                    This is a paid program. It costs{" "}
+                    <b>{Number(program.price_points)} points</b>.
+                  </p>
+                  <button
+                    className="button primary"
+                    onClick={payForProgram}
+                    disabled={payLoading}
+                  >
+                    {payLoading
+                      ? "Paying..."
+                      : `Pay ${Number(program.price_points)} points`}
+                  </button>
+                </div>
+              )}
+              {isPaidProgram && alreadyPaid && (
+                <p>
+                  Program fee paid:{" "}
+                  <b>{Number(application.paid_points)} points</b>
+                </p>
               )}
             </div>
           )}
@@ -2635,6 +2703,8 @@ function People({ role, notice }) {
   const [rows, setRows] = useState([]);
   const [qrTrainee, setQrTrainee] = useState(null);
   const [menuRow, setMenuRow] = useState(null);
+  const [mintRow, setMintRow] = useState(null);
+  const [mintAmount, setMintAmount] = useState("");
   const [trainerPrograms, setTrainerPrograms] = useState([]);
   const [assignProgram, setAssignProgram] = useState("");
   const [form, setForm] = useState({
@@ -2694,6 +2764,26 @@ function People({ role, notice }) {
     if (!response.ok)
       return notice(body.error || "Could not reset account password");
     notice(`Password reset for ${row.name}. Temporary password: myanseed1234!`);
+  };
+  const mintPoints = async (row) => {
+    const amount = Number(mintAmount);
+    if (!amount || amount <= 0)
+      return notice("Enter a whole number of points greater than zero");
+    const note = `Minted for ${row.name}`;
+    const response = await fetch("/api/admin/wallet/mint", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ traineeId: row.id, amount, note }),
+    });
+    const body = await response.json();
+    if (!response.ok) return notice(body.error || "Could not mint points");
+    setMintRow(null);
+    setMintAmount("");
+    notice(`Minted ${amount} points to ${row.name}`);
+    const refreshed = await fetch(
+      `/api/admin/${role === "trainer" ? "trainers" : "trainees"}`,
+    );
+    setRows(refreshed.ok ? await refreshed.json() : rows);
   };
   return (
     <>
@@ -2928,6 +3018,25 @@ function People({ role, notice }) {
                           >
                             Reset password
                           </button>
+                          <div className="row-mint">
+                            <label>
+                              Mint points
+                              <input
+                                type="number"
+                                min="1"
+                                value={mintAmount}
+                                onChange={(e) => setMintAmount(e.target.value)}
+                                placeholder="Points"
+                              />
+                            </label>
+                            <button
+                              className="button small"
+                              onClick={() => mintPoints(row)}
+                              disabled={!mintAmount || Number(mintAmount) <= 0}
+                            >
+                              Mint
+                            </button>
+                          </div>
                         </span>
                       )}
                     </span>

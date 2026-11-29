@@ -6,6 +6,11 @@ import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { loginQrSchema, registerLoginQrRoutes } from "./server/qr-login.js";
+import {
+  registerWalletRoutes,
+  walletSchema,
+  wholePoints,
+} from "./server/wallet.js";
 
 const { Pool } = pg;
 const app = express();
@@ -58,6 +63,16 @@ async function createPublicId(client, role) {
     [role],
   );
   return `${new Date().getFullYear()}-${publicPrefix(role)}-${String(rows[0].next).padStart(4, "0")}`;
+}
+function readProgramPricing(body) {
+  const programType = body?.programType === "paid" ? "paid" : "free";
+  const pricePoints = Math.max(0, Math.floor(Number(body?.pricePoints) || 0));
+  if (programType === "paid" && pricePoints <= 0)
+    return { error: "Paid programs need a points price greater than zero" };
+  return {
+    programType,
+    pricePoints: programType === "paid" ? pricePoints : 0,
+  };
 }
 
 app.post("/api/auth/signup", async (req, res) => {
@@ -143,6 +158,93 @@ app.patch("/api/profile", requireUser, async (req, res) => {
   if (!rows[0]) return res.status(404).json({ error: "Profile not found" });
   res.json(rows[0]);
 });
+
+registerWalletRoutes(app, { pool, requireUser, requireRole });
+
+app.post("/api/applications/:id/pay", requireUser, async (req, res) => {
+  if (req.user.role !== "trainee")
+    return res.status(403).json({ error: "Trainee access required" });
+  const amount = wholePoints(req.body?.points);
+  if (!amount)
+    return res
+      .status(400)
+      .json({ error: "Enter a whole number of points greater than zero" });
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    const application = await client.query(
+      `select a.id, a.program_id, a.paid_at, a.paid_points, p.program_type, p.price_points, p.title
+          from applications a
+          join programs p on p.id = a.program_id
+          where a.id = $1 and a.trainee_id = $2 for update`,
+      [req.params.id, req.user.id],
+    );
+    const row = application.rows[0];
+    if (!row) {
+      await client.query("rollback");
+      return res.status(404).json({ error: "Application not found" });
+    }
+    if (
+      row.program_type !== "paid" ||
+      !row.price_points ||
+      row.price_points <= 0
+    ) {
+      await client.query("rollback");
+      return res.status(400).json({
+        error: "This program is not a paid program",
+      });
+    }
+    if (row.paid_at) {
+      await client.query("rollback");
+      return res.status(400).json({
+        error: `Already paid ${row.paid_points} points for this program`,
+      });
+    }
+    const required = Number(row.price_points);
+    const trainee = await client.query(
+      `select id, points from accounts where id = $1 for update`,
+      [req.user.id],
+    );
+    if (!trainee.rows[0]) {
+      await client.query("rollback");
+      return res.status(404).json({ error: "Account not found" });
+    }
+    if (Number(trainee.rows[0].points) < required) {
+      await client.query("rollback");
+      return res.status(400).json({
+        error: `Not enough points. Your balance is ${trainee.rows[0].points}, program costs ${required}.`,
+      });
+    }
+    await client.query(
+      `update accounts set points = points - $1 where id = $2`,
+      [required, req.user.id],
+    );
+    await client.query(
+      `update applications set paid_at = now(), paid_points = $1 where id = $2`,
+      [required, req.params.id],
+    );
+    await client.query(
+      `insert into wallet_transactions
+          (sender_account_id, receiver_account_id, amount, kind, description, program_id)
+          values ($1, $2, $3, 'program_payment', $4, $5)`,
+      [req.user.id, null, required, `Paid for ${row.title}`, row.program_id],
+    );
+    await client.query("commit");
+    res.json({
+      ok: true,
+      balance: Number(trainee.rows[0].points) - required,
+      program: row.title,
+      paidPoints: required,
+    });
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    console.error("Could not pay for program:", error.message);
+    res.status(500).json({ error: "Could not pay for program" });
+  } finally {
+    client.release();
+  }
+});
+
 app.post("/api/password-reset-requests", requireUser, async (req, res) => {
   const pending = await pool.query(
     `select id from password_reset_requests where account_id = $1 and resolved_at is null limit 1`,
@@ -301,7 +403,7 @@ app.get(
   requireRole("admin"),
   async (_req, res) => {
     const { rows } = await pool.query(
-      `select a.id, a.public_id, a.email, p.full_name as name, p.phone, p.organization from accounts a join profiles p on p.account_id = a.id where a.role = 'trainee' and a.is_active order by p.full_name`,
+      `select a.id, a.public_id, a.email, a.points, p.full_name as name, p.phone, p.organization from accounts a join profiles p on p.account_id = a.id where a.role = 'trainee' and a.is_active order by p.full_name`,
     );
     res.json(rows);
   },
@@ -391,7 +493,7 @@ app.get("/api/health", async (_req, res) => {
 app.get("/api/programs", async (_req, res) => {
   try {
     const { rows } = await pool.query(
-      `select id, title, description, eligibility, learning_objectives, status, application_opens_at, application_closes_at, seat_limit, cover_file_key from programs order by created_at desc`,
+      `select id, title, description, eligibility, learning_objectives, status, application_opens_at, application_closes_at, seat_limit, cover_file_key, program_type, price_points from programs order by created_at desc`,
     );
     res.json(rows);
   } catch {
@@ -415,9 +517,11 @@ app.post(
     } = req.body || {};
     if (!String(title || "").trim())
       return res.status(400).json({ error: "Title is required" });
+    const pricing = readProgramPricing(req.body);
+    if (pricing.error) return res.status(400).json({ error: pricing.error });
     try {
       const { rows } = await pool.query(
-        `insert into programs (title, description, eligibility, learning_objectives, status, application_closes_at, seat_limit) values ($1,$2,$3,$4,$5,$6,$7) returning *`,
+        `insert into programs (title, description, eligibility, learning_objectives, status, application_closes_at, seat_limit, program_type, price_points) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
         [
           title.trim(),
           description,
@@ -426,6 +530,8 @@ app.post(
           status,
           applicationClosesAt || null,
           seatLimit || null,
+          pricing.programType,
+          pricing.pricePoints,
         ],
       );
       res.status(201).json(rows[0]);
@@ -451,9 +557,11 @@ app.patch(
     } = req.body || {};
     if (!String(title || "").trim())
       return res.status(400).json({ error: "Title is required" });
+    const pricing = readProgramPricing(req.body);
+    if (pricing.error) return res.status(400).json({ error: pricing.error });
     try {
       const { rows } = await pool.query(
-        `update programs set title=$1, description=$2, eligibility=$3, learning_objectives=$4, status=$5, application_closes_at=$6, seat_limit=$7, updated_at=now() where id=$8 returning *`,
+        `update programs set title=$1, description=$2, eligibility=$3, learning_objectives=$4, status=$5, application_closes_at=$6, seat_limit=$7, program_type=$8, price_points=$9, updated_at=now() where id=$10 returning *`,
         [
           title.trim(),
           description,
@@ -462,6 +570,8 @@ app.patch(
           status,
           applicationClosesAt || null,
           seatLimit || null,
+          pricing.programType,
+          pricing.pricePoints,
           req.params.id,
         ],
       );
@@ -1360,7 +1470,7 @@ app.post("/api/applications", requireUser, async (req, res) => {
 app.get("/api/my/applications", requireUser, async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `select a.id, a.status, a.reason_for_joining as reason, a.rejection_reason, a.submitted_at as submitted, p.id as program_id, p.title as program from applications a join programs p on p.id = a.program_id where a.trainee_id = $1 order by a.submitted_at desc`,
+      `select a.id, a.status, a.reason_for_joining as reason, a.rejection_reason, a.submitted_at as submitted, a.paid_at, a.paid_points, p.id as program_id, p.title as program, p.program_type, p.price_points from applications a join programs p on p.id = a.program_id where a.trainee_id = $1 order by a.submitted_at desc`,
       [req.user.id],
     );
     res.json(rows);
@@ -1677,6 +1787,7 @@ async function start() {
   await pool.query(
     `alter table assessment_submissions add column if not exists graded_at timestamptz`,
   );
+  await pool.query(walletSchema);
   app.listen(port, "0.0.0.0", () =>
     console.log(`myanSEED server listening on http://0.0.0.0:${port}`),
   );

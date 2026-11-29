@@ -4,6 +4,8 @@
 
 - Slice `0.0.100`: simplified Admin Home insights, standardized Reports tabs, added trainer profile/assignment menus above rows, fixed menu/card overflow, and applied the supplied login background with a 10% overlay. Browser verification remains unverified.
 
+- Slice `0.0.101`: completed the trainee Wallet. Fixed the Wallet transfer request field so points transfers reach the `/api/wallet/transfer` endpoint and accept the public attendance QR as a recipient. Added `POST /api/applications/:id/pay` so trainees can pay a paid program's `price_points` from their wallet balance, marking the application paid. Added an admin "Mint points" action on each trainee row in Admin Trainees (uses `/api/admin/wallet/mint`). Clarified Wallet receive labeling so the public attendance QR is distinguished from the private login QR. Replaced the unavailable `Receive` lucide icon with `Download`. **Fixed "Could not load programs":** `/api/programs` selects `program_type, price_points`, but `walletSchema` was imported and never applied; it is now applied at server startup before listening and in `npm run db:init`. Wallet data fetching/transaction rendering corrected to match the `/api/wallet` response shape. `npm test`, `npm run build`, `npm run format:check`, `node --check server.js`, `node --check scripts/init-db.mjs` all pass; reproduced and verified upgrade of a non-wallet database plus `/api/programs` against a throwaway PostgreSQL instance. Browser verification remains unverified.
+
 - Slice `0.0.99`: fixed the undefined People action-menu state that could blank the application during role screen rendering.
 
 - Slice `0.0.98`: fixed the report result state shape that could throw during rendering and leave the application white. Automated verification passed.

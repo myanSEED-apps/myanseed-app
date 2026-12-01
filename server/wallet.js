@@ -17,7 +17,7 @@ create table if not exists wallet_transactions (
   sender_account_id uuid references accounts(id) on delete set null,
   receiver_account_id uuid references accounts(id) on delete set null,
   amount integer not null check (amount > 0),
-  kind text not null check (kind in ('transfer','mint','program_payment','refund')),
+  kind text not null check (kind in ('transfer','mint','treasury_funding','program_payment','refund')),
   description text not null default '',
   program_id uuid references programs(id) on delete set null,
   created_at timestamptz not null default now()
@@ -27,6 +27,8 @@ create table if not exists wallet_treasury (
   balance bigint not null check (balance >= 0),
   updated_at timestamptz not null default now()
 );
+alter table wallet_transactions drop constraint if exists wallet_transactions_kind_check;
+alter table wallet_transactions add constraint wallet_transactions_kind_check check (kind in ('transfer','mint','treasury_funding','program_payment','refund'));
 insert into wallet_treasury (id, balance)
 values ('admin-mint', 10000000)
 on conflict (id) do nothing;
@@ -281,6 +283,59 @@ export function registerWalletRoutes(app, { pool, requireUser, requireRole }) {
         await client.query("rollback").catch(() => {});
         console.error("Could not transfer points:", error.message);
         res.status(500).json({ error: "Could not transfer points" });
+      } finally {
+        client.release();
+      }
+    },
+  );
+
+  app.post(
+    "/api/admin/wallet/fund",
+    requireUser,
+    requireRole("admin"),
+    async (req, res) => {
+      const amount = wholePoints(req.body?.amount);
+      if (!amount)
+        return res
+          .status(400)
+          .json({ error: "Enter a whole number of points greater than zero" });
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        const updated = await client.query(
+          `update wallet_treasury
+             set balance = balance + $1, updated_at = now()
+           where id = 'admin-mint'
+           returning balance`,
+          [amount],
+        );
+        if (!updated.rows[0]) {
+          await client.query("rollback");
+          return res
+            .status(404)
+            .json({ error: "Seed mint treasury not found" });
+        }
+        await client.query(
+          `insert into wallet_transactions
+            (sender_account_id, amount, kind, description)
+            values ($1, $2, 'treasury_funding', $3)`,
+          [
+            req.user.id,
+            amount,
+            String(req.body?.note || "Seed treasury funding")
+              .trim()
+              .slice(0, 200),
+          ],
+        );
+        await client.query("commit");
+        res.json({
+          ok: true,
+          treasuryBalance: Number(updated.rows[0].balance),
+        });
+      } catch (error) {
+        await client.query("rollback").catch(() => {});
+        console.error("Could not fund mint treasury:", error.message);
+        res.status(500).json({ error: "Could not fund mint treasury" });
       } finally {
         client.release();
       }

@@ -96,11 +96,7 @@ const roles = {
 };
 const nav = {
   admin: [
-    ["overview", "Home", LayoutDashboard],
-    ["programs", "Programs", BookOpen],
-    ["admin-trainees", "Trainees", Users],
-    ["admin-trainers", "Trainers", Users],
-    ["admin-wallet", "Wallet", WalletIcon],
+    ["admin-program", "Programs", BookOpen],
     ["settings", "Settings", Settings],
     ["reports", "Reports", ClipboardList],
   ],
@@ -118,6 +114,15 @@ const nav = {
     ["wallet", "Wallet", WalletIcon],
   ],
 };
+const adminProgramNav = [
+  ["admin-applications", "Applications", ClipboardList],
+  ["admin-sessions", "Sessions", CalendarDays],
+  ["admin-trainers", "Trainers", Users],
+  ["admin-resources", "Resources", FileText],
+  ["admin-assessments", "Assessments", ClipboardList],
+  ["admin-attendance", "Attendance", CheckCircle2],
+  ["admin-wallet-payment", "Payment", WalletIcon],
+];
 
 function getData() {
   return { ...initial, programs: [], applications: [] };
@@ -125,10 +130,11 @@ function getData() {
 function App() {
   const [account, setAccount] = useState(null);
   const [role, setRole] = useState("admin");
-  const [page, setPage] = useState("overview");
+  const [page, setPage] = useState("admin-applications");
   const [trainerScreen, setTrainerScreen] = useState("programs");
   const [route, setRoute] = useState(window.location.pathname);
   const [open, setOpen] = useState(false);
+  const [programNavOpen, setProgramNavOpen] = useState(true);
   const [openProgramId, setOpenProgramId] = useState(null);
   const [data, setData] = useState(getData);
   const [notice, setNotice] = useState("");
@@ -175,7 +181,7 @@ function App() {
             ? "browse"
             : current.role === "trainer"
               ? "sessions"
-              : "overview",
+              : "admin-applications",
         );
       })
       .catch(() => setApiOnline(false));
@@ -246,7 +252,10 @@ function App() {
     localStorage.setItem("myanseed-demo-data", JSON.stringify(next));
   };
   const links = nav[role];
-  const current = links.find((x) => x[0] === page) || links[0];
+  const current =
+    links.find((x) => x[0] === page) ||
+    (role === "admin" && adminProgramNav.find((x) => x[0] === page)) ||
+    links[0];
   const go = (p) => {
     if (role === "trainer" && p.startsWith("trainer-")) {
       const screen = p.replace("trainer-", "");
@@ -302,7 +311,7 @@ function App() {
               ? "browse"
               : current.role === "trainer"
                 ? "sessions"
-                : "overview",
+                : "admin-applications",
           );
           setApiOnline(true);
         }}
@@ -317,28 +326,56 @@ function App() {
         </div>
         <nav>
           {links.map(([id, label, Icon]) => (
-            <button
-              className={
-                page === id ||
-                (role === "trainer" &&
-                  id.startsWith("trainer-") &&
-                  trainerScreen === id.replace("trainer-", ""))
-                  ? "active"
-                  : ""
-              }
-              key={id}
-              onClick={() => go(id)}
-            >
-              <span className="nav-icon-wrap">
-                <Icon size={17} />
-                {id === "settings" && resetRequestCount > 0 && (
-                  <span className="nav-notification-count">
-                    {resetRequestCount > 99 ? "99+" : resetRequestCount}
-                  </span>
-                )}
-              </span>
-              {label}
-            </button>
+            <React.Fragment key={id}>
+              <button
+                className={
+                  id === "admin-program"
+                    ? page.startsWith("admin-")
+                      ? "active"
+                      : ""
+                    : page === id ||
+                        (role === "trainer" &&
+                          id.startsWith("trainer-") &&
+                          trainerScreen === id.replace("trainer-", ""))
+                      ? "active"
+                      : ""
+                }
+                onClick={() =>
+                  id === "admin-program"
+                    ? setProgramNavOpen((current) => !current)
+                    : go(id)
+                }
+                aria-expanded={
+                  id === "admin-program" ? programNavOpen : undefined
+                }
+              >
+                <span className="nav-icon-wrap">
+                  <Icon size={17} />
+                  {id === "settings" && resetRequestCount > 0 && (
+                    <span className="nav-notification-count">
+                      {resetRequestCount > 99 ? "99+" : resetRequestCount}
+                    </span>
+                  )}
+                </span>
+                {label}
+              </button>
+              {id === "admin-program" && programNavOpen && (
+                <div className="admin-program-subnav">
+                  {adminProgramNav.map(([subId, subLabel, SubIcon]) => (
+                    <button
+                      className={page === subId ? "active" : ""}
+                      key={subId}
+                      onClick={() => go(subId)}
+                    >
+                      <span className="nav-icon-wrap">
+                        <SubIcon size={17} />
+                      </span>
+                      {subLabel}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </React.Fragment>
           ))}
         </nav>
         <div className="side-foot">
@@ -351,7 +388,7 @@ function App() {
           >
             Sign out
           </button>
-          <small className="slice-version">Slice 0.0.138</small>
+          <small className="slice-version">Slice 0.0.143</small>
         </div>
       </aside>
       {open && (
@@ -405,6 +442,24 @@ function App() {
               apiOnline={apiOnline}
             />
           )}
+          {page === "admin-applications" && (
+            <AdminProgramSection
+              data={data}
+              set={set}
+              notice={setNotice}
+              section="applications"
+              title="Applications"
+            />
+          )}
+          {page === "admin-sessions" && (
+            <AdminProgramSection
+              data={data}
+              set={set}
+              notice={setNotice}
+              section="sessions"
+              title="Sessions"
+            />
+          )}
           {page === "applications" && (
             <Applications
               data={data}
@@ -424,9 +479,53 @@ function App() {
             <People role="trainee" notice={setNotice} />
           )}
           {page === "admin-trainers" && (
-            <People role="trainer" notice={setNotice} />
+            <AdminProgramSection
+              data={data}
+              set={set}
+              notice={setNotice}
+              section="trainers"
+              title="Trainers"
+            />
           )}
-          {page === "admin-wallet" && <AdminWallet />}
+          {page === "admin-resources" && (
+            <AdminProgramSection
+              data={data}
+              set={set}
+              notice={setNotice}
+              section="resources"
+              title="Resources"
+            />
+          )}
+          {page === "admin-assessments" && (
+            <AdminProgramSection
+              data={data}
+              set={set}
+              notice={setNotice}
+              section="assessments"
+              title="Assessments"
+            />
+          )}
+          {page === "admin-attendance" && (
+            <AdminProgramSection
+              data={data}
+              set={set}
+              notice={setNotice}
+              section="attendance"
+              title="Attendance"
+            />
+          )}
+          {page === "admin-wallet-payment" && (
+            <>
+              <AdminWallet notice={setNotice} />
+              <AdminProgramSection
+                data={data}
+                set={set}
+                notice={setNotice}
+                section="payment"
+                title="Payment"
+              />
+            </>
+          )}
           {page === "reports" && <Reports data={data} />}
           {page === "settings" && (
             <AdminSettings account={account} notice={setNotice} />
@@ -620,9 +719,12 @@ function AdminPaidPoints() {
     </div>
   );
 }
-function AdminWallet() {
+function AdminWallet({ notice }) {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [mintOpen, setMintOpen] = useState(false);
+  const [mintAmount, setMintAmount] = useState("");
+  const [showBalance, setShowBalance] = useState(true);
   const load = () => {
     setLoading(true);
     fetch("/api/admin/wallet/summary")
@@ -632,6 +734,26 @@ function AdminWallet() {
       .finally(() => setLoading(false));
   };
   useEffect(load, []);
+  const mint = async (event) => {
+    event.preventDefault();
+    const amount = Number(mintAmount);
+    if (!amount || amount <= 0)
+      return notice("Enter a whole number of points greater than zero.");
+    const response = await fetch("/api/admin/wallet/fund", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount,
+        note: "Seed treasury funding",
+      }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) return notice(body.error || "Could not mint points");
+    setMintOpen(false);
+    setMintAmount("");
+    notice(`Added ${amount.toLocaleString()} points to the seed mint balance.`);
+    load();
+  };
   const treasury = Number(summary?.adminMintTreasury || 0);
   return (
     <>
@@ -645,8 +767,26 @@ function AdminWallet() {
       />
       <section className="admin-wallet-grid">
         <div className="detail-card admin-wallet-treasury">
-          <small>Mint treasury</small>
-          <strong>{loading ? "—" : treasury.toLocaleString()}</strong>
+          <div className="between">
+            <small>Seed mint balance</small>
+            <span className="row-actions">
+              <button
+                className="button small"
+                onClick={() => setShowBalance(!showBalance)}
+              >
+                {showBalance ? "Hide" : "Show"}
+              </button>
+              <button
+                className="button small primary"
+                onClick={() => setMintOpen(true)}
+              >
+                Mint
+              </button>
+            </span>
+          </div>
+          <strong>
+            {loading ? "—" : showBalance ? treasury.toLocaleString() : "••••••"}
+          </strong>
           <span>points remaining</span>
           <p>
             Temporary seeded source for restoring trainee points. Future API
@@ -663,6 +803,37 @@ function AdminWallet() {
           <span>points sent to trainees</span>
         </div>
       </section>
+      {mintOpen && (
+        <div className="modal-backdrop">
+          <form className="modal-card" onSubmit={mint}>
+            <button
+              type="button"
+              className="modal-close"
+              onClick={() => setMintOpen(false)}
+              aria-label="Close"
+            >
+              <X size={16} />
+            </button>
+            <h3>Fund seed mint balance</h3>
+            <label>
+              Points
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={mintAmount}
+                onChange={(e) => setMintAmount(e.target.value)}
+                required
+              />
+            </label>
+            <p className="form-note">
+              Temporary funding is recorded in the wallet ledger. A future Web3
+              provider can replace this source.
+            </p>
+            <button className="button primary">Add to seed balance</button>
+          </form>
+        </div>
+      )}
     </>
   );
 }
@@ -804,7 +975,19 @@ function Overview({ role, data, go, openProgram }) {
     </>
   );
 }
-function Programs({ data, set, notice }) {
+function AdminProgramSection({ data, set, notice, section, title }) {
+  return (
+    <Programs
+      data={data}
+      set={set}
+      notice={notice}
+      section={section}
+      title={title}
+    />
+  );
+}
+
+function Programs({ data, set, notice, section = null, title = "Programs" }) {
   const [selected, setSelected] = useState(null);
   const [editing, setEditing] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
@@ -895,18 +1078,33 @@ function Programs({ data, set, notice }) {
         set={set}
         notice={notice}
         back={() => setSelected(null)}
+        initialTab={section}
       />
     );
   return (
     <>
       <Intro
-        title="Programs"
+        title={title}
         action={
-          <button className="button primary" onClick={() => open()}>
-            New
-          </button>
+          !section && (
+            <button className="button primary" onClick={() => open()}>
+              New
+            </button>
+          )
         }
       />
+      {section === "applications" && (
+        <section className="admin-action-card">
+          <div>
+            <h3>Create a program</h3>
+            <p>Add a new training program before managing its applications.</p>
+          </div>
+          <button className="button primary" onClick={() => open()}>
+            New program
+          </button>
+        </section>
+      )}
+      {section === "trainers" && <AdminTrainerCreateCard notice={notice} />}
       {editing && (
         <div className="modal-backdrop">
           <form className="modal-card" onSubmit={save}>
@@ -1043,6 +1241,67 @@ function Programs({ data, set, notice }) {
         ))}
       </div>
     </>
+  );
+}
+function AdminTrainerCreateCard({ notice }) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    password: "",
+    phone: "",
+    organization: "",
+  });
+  const submit = async (event) => {
+    event.preventDefault();
+    const response = await fetch("/api/admin/trainers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(form),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) return notice(body.error || "Could not create trainer.");
+    setForm({ name: "", email: "", password: "", phone: "", organization: "" });
+    setOpen(false);
+    notice("Trainer created.");
+  };
+  return (
+    <section className="admin-action-card">
+      <div>
+        <h3>Add a trainer</h3>
+        <p>Create a trainer account for program assignments.</p>
+      </div>
+      <button
+        className="button primary"
+        onClick={() => setOpen((value) => !value)}
+      >
+        {open ? "Close" : "New trainer"}
+      </button>
+      {open && (
+        <form className="admin-action-form" onSubmit={submit}>
+          {[
+            ["name", "Name"],
+            ["email", "Email"],
+            ["password", "Temporary password"],
+            ["phone", "Phone"],
+            ["organization", "Organization"],
+          ].map(([name, label]) => (
+            <label key={name}>
+              {label}
+              <input
+                required
+                type={name === "email" ? "email" : "text"}
+                value={form[name]}
+                onChange={(event) =>
+                  setForm({ ...form, [name]: event.target.value })
+                }
+              />
+            </label>
+          ))}
+          <button className="button primary">Create trainer</button>
+        </form>
+      )}
+    </section>
   );
 }
 function Applications({ data, set, notice, apiOnline, role }) {
@@ -1935,8 +2194,8 @@ function ProgramPayment({ program, notice, back }) {
     </>
   );
 }
-function ProgramAdmin({ program, data, set, notice, back }) {
-  const [tab, setTab] = useState("menu");
+function ProgramAdmin({ program, data, set, notice, back, initialTab = null }) {
+  const [tab, setTab] = useState(initialTab || "menu");
   const [assessments, setAssessments] = useState([]);
   const [form, setForm] = useState({ title: "", kind: "test" });
   const [qrTrainee, setQrTrainee] = useState(null);
@@ -2043,8 +2302,11 @@ function ProgramAdmin({ program, data, set, notice, back }) {
         </>
       ) : (
         <>
-          {tab !== "assessments" && (
-            <button className="back-button" onClick={() => setTab("menu")}>
+          {tab !== "menu" && tab !== "assessments" && (
+            <button
+              className="back-button"
+              onClick={() => (initialTab ? back() : setTab("menu"))}
+            >
               <ArrowLeft size={16} /> Back
             </button>
           )}
@@ -2132,7 +2394,7 @@ function ProgramAdmin({ program, data, set, notice, back }) {
               setAssessments={setAssessments}
               notice={notice}
               initialTab="assessments"
-              back={() => setTab("menu")}
+              back={() => (initialTab ? back() : setTab("menu"))}
             />
           )}{" "}
           {tab === "attendance" && (
@@ -2142,7 +2404,7 @@ function ProgramAdmin({ program, data, set, notice, back }) {
             <ProgramPayment
               program={program}
               notice={notice}
-              back={() => setTab("menu")}
+              back={() => (initialTab ? back() : setTab("menu"))}
             />
           )}{" "}
           {qrTrainee && (

@@ -882,3 +882,57 @@ Superseded by the separate-credential decision below in slice 0.0.82.
 - Reason: the initializer does not define a pool; using the same connected client keeps migrations valid in both existing and newly created databases.
 - Consequence: the previous `ReferenceError: pool is not defined` is removed.
 
+## 2026-12-01 — Make admin work areas program-card entry points
+
+- Decision: Applications, Sessions, Trainers, Resources, Assessments, Attendance, and Wallet & Payment are primary admin navigation entries; each opens a program-card list and then the corresponding program detail section.
+- Reason: the admin workflow is organized around a selected program, so a separate Programs/Trainees layer and duplicated program tabs add navigation steps without adding context.
+- Consequence: Home, Programs, and standalone Trainees are removed from admin primary navigation; Wallet and program Payment share one entry.
+
+## 2026-12-01 — Return direct admin sections to their card list
+
+- Decision: Back from a program opened through a primary admin section returns to that section's program-card list.
+- Reason: the old section menu is no longer a primary navigation step.
+- Consequence: direct Applications, Sessions, Trainers, Resources, Assessments, Attendance, and Payment views do not expose the removed intermediate menu when navigating backward.
+
+## 2026-12-01 — Keep Payment as the admin wallet label
+
+- Decision: the admin navigation label is `Payment`, with the seed mint balance and Mint action displayed above its program cards.
+- Reason: the requested admin work area is payment-focused while minting remains an account-targeted operation.
+- Consequence: the visible Mint action currently explains that a trainee account must be selected before points can be minted; the existing per-trainee mint operation remains the account-targeted implementation.
+
+## 2026-12-01 — Mint from the seed balance through the ledger
+
+- Decision: Payment's Mint action selects a trainee and amount, then calls the existing admin mint ledger endpoint and reloads the seed balance.
+- Reason: minting must consume the temporary seed balance rather than create untracked client-side points.
+- Consequence: the UI prevents empty/non-positive amounts, and the backend remains responsible for atomic treasury checks and ledger recording.
+
+## 2026-12-01 — Group admin program work areas under Programs
+
+- Decision: Applications, Sessions, Trainers, Resources, Assessments, Attendance, and Payment appear as Programs sub-navigation.
+- Reason: these screens are all program-scoped and should share one clear navigation parent.
+- Consequence: the existing direct card/detail behavior remains available while the sidebar hierarchy matches the program workflow.
+
+## 2026-12-01 — Fund the seed treasury before trainee minting
+
+- Decision: Payment Mint adds points to the admin seed treasury and records `treasury_funding`; trainee distribution remains a separate mint operation.
+- Reason: the temporary seed balance represents the admin's external funding source and must not be confused with a trainee transfer.
+- Consequence: the funding endpoint can later be replaced by a Web3/NowNodes integration, while the treasury balance remains ledger-backed; the UI can hide the balance amount when needed.
+
+## 2026-12-01 — Make Programs sub-navigation collapsible
+
+- Decision: the Programs sidebar parent toggles visibility of its program work-area sub-navigation and starts expanded.
+- Reason: the seven program work areas need to remain available without permanently consuming sidebar space.
+- Consequence: collapsing only hides the sub-navigation; the selected route and active state remain intact.
+
+## 2026-12-01 — Put creation actions above program-scoped lists
+
+- Decision: Applications exposes Create a program and Trainers exposes Add a trainer as cards above their program lists.
+- Reason: creation is a primary admin action and should be visible before the program cards.
+- Consequence: program creation reuses the existing editor; trainer creation uses the existing admin trainer API and form validation.
+
+## 2026-12-01 — Use README as the operational architecture handoff
+
+- Decision: the repository README documents current runtime behavior and setup while linking to context files for evidence, decisions, and planned scope.
+- Reason: contributors need one practical entry point without collapsing verified implementation facts into planning documents.
+- Consequence: the README explicitly labels browser, live database, office-network, and future Web3 checks that remain unverified.
+

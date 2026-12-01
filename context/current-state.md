@@ -1,5 +1,23 @@
 # Current state
 
+Slice `0.0.147`: Added a repository README with verified setup, architecture, role workflows, wallet/treasury boundaries, security considerations, development commands, and explicit verification limits. No runtime behavior changed. Automated tests, production build, formatting, server syntax, and diff checks pass.
+
+Slice `0.0.146`: Admin Applications now has a functional Create a program card above the program list. Admin Trainers now has a functional Add a trainer card above the program list, using the existing trainer creation API. Automated tests, production build, formatting, and diff checks pass; browser/API interaction verification remains **unverified**.
+
+Slice `0.0.145`: Programs sub-navigation is collapsible. It opens by default, can be toggled from the Programs parent item, and preserves the selected sub-navigation item. Automated tests, production build, formatting, and diff checks pass; browser verification remains **unverified**.
+
+Slice `0.0.144`: Payment seed balance now has a hide/show display control. Mint funds the admin seed treasury through `/api/admin/wallet/fund` and records a `treasury_funding` wallet-ledger entry; it no longer transfers points to a trainee. Automated tests, production build, formatting, server syntax, and diff checks pass. Live database funding and browser verification remain **unverified**.
+
+Slice `0.0.143`: Admin program work areas are grouped under a Programs navigation item as indented sub-navigation entries. The existing program-card and direct-detail routes are unchanged. Automated tests, production build, formatting, and diff checks pass; browser verification remains **unverified**.
+
+Slice `0.0.142`: Payment's Seed mint balance card now opens a working Mint points card. The card loads admin trainees, accepts a whole-point amount, posts to the database-backed `/api/admin/wallet/mint` ledger endpoint, and refreshes the remaining seed balance after success. Automated tests, production build, formatting, and diff checks pass; live minting and browser verification remain **unverified**.
+
+Slice `0.0.141`: Admin direct program screens render only one Back control. The combined Wallet & Payment navigation label is now Payment. Payment shows the seed mint balance and a Mint action card above the program cards; the action currently directs the admin to select a trainee account. Automated tests, production build, formatting, and diff checks pass; browser verification remains **unverified**.
+
+Slice `0.0.140`: Direct admin program-section screens no longer return to the removed intermediate Applications/Sessions/etc. menu. Their Back controls return to the originating section's program-card list. Automated tests, production build, formatting, and diff checks pass; browser navigation verification remains **unverified**.
+
+Slice `0.0.139`: Admin navigation no longer shows Home, Programs, or the standalone Trainees entry. It now exposes Applications, Sessions, Trainers, Resources, Assessments, Attendance, and Wallet & Payment. The first six entries show program cards and open the selected program directly in the matching detail section; Wallet & Payment shows program cards and opens program payment. Automated tests, production build, formatting, server syntax, and diff checks pass. Browser navigation verification remains **unverified**.
+
 ## Verified repository state
 
 Slice `0.0.135`: Wallet Receive uses a minimal responsive grouped layout. Wallet Transfer recent recipients are a vertically stacked, scrollable list; the Scan QR control contracts while the recipient field contains text. Wallet JPG invoice downloads use `invoice-last4transactionid-date-recipient.jpg`; paid-program invoices use the same pattern with the training recipient label. Browser visual/download verification remains **unverified**.

@@ -14,6 +14,7 @@ import {
   Users,
   Settings,
   X,
+  Wallet as WalletIcon,
 } from "lucide-react";
 import "./styles.css";
 import "./brand.css";
@@ -21,6 +22,8 @@ import QRCode from "qrcode";
 import QrLogin from "./QrLogin.jsx";
 import AttendanceScanner from "./AttendanceScanner.jsx";
 import ProfileQrs from "./ProfileQrs.jsx";
+import Wallet from "./Wallet.jsx";
+import ReusablePaidProgramPayment from "./wallet/PaidProgramPayment.jsx";
 
 const initial = {
   programs: [
@@ -97,6 +100,7 @@ const nav = {
     ["programs", "Programs", BookOpen],
     ["admin-trainees", "Trainees", Users],
     ["admin-trainers", "Trainers", Users],
+    ["admin-wallet", "Wallet", WalletIcon],
     ["settings", "Settings", Settings],
     ["reports", "Reports", ClipboardList],
   ],
@@ -111,6 +115,7 @@ const nav = {
     ["browse", "Explore", BookOpen],
     ["my-programs", "My programs", BookOpen],
     ["profile", "Profile", UserRound],
+    ["wallet", "Wallet", WalletIcon],
   ],
 };
 
@@ -263,7 +268,9 @@ function App() {
                 ? "explore"
                 : p === "my-programs"
                   ? "my-programs"
-                  : p;
+                  : p === "wallet"
+                    ? "wallet"
+                    : p;
       const path = `/${role}/${label}`;
       window.history.pushState({}, "", path);
       setRoute(path);
@@ -344,7 +351,7 @@ function App() {
           >
             Sign out
           </button>
-          <small className="slice-version">Slice 0.0.100</small>
+          <small className="slice-version">Slice 0.0.138</small>
         </div>
       </aside>
       {open && (
@@ -419,6 +426,7 @@ function App() {
           {page === "admin-trainers" && (
             <People role="trainer" notice={setNotice} />
           )}
+          {page === "admin-wallet" && <AdminWallet />}
           {page === "reports" && <Reports data={data} />}
           {page === "settings" && (
             <AdminSettings account={account} notice={setNotice} />
@@ -437,15 +445,21 @@ function App() {
           {page === "browse" && (
             <Browse
               data={data}
+              account={account}
               notice={setNotice}
               go={go}
               openProgram={openProgram}
             />
           )}
           {page === "my-programs" && (
-            <MyPrograms data={data} initialId={openProgramId} />
+            <MyPrograms
+              data={data}
+              initialId={openProgramId}
+              notice={setNotice}
+            />
           )}
           {page === "profile" && <Profile account={account} role={role} />}
+          {page === "wallet" && <Wallet account={account} notice={setNotice} />}
         </div>
       </main>
     </div>
@@ -580,6 +594,78 @@ function Intro({ title, action }) {
     </div>
   );
 }
+function AdminPaidPoints() {
+  const [summary, setSummary] = useState({
+    pointsCollectedFromPaidPrograms: 0,
+    paidPaymentCount: 0,
+  });
+  useEffect(() => {
+    fetch("/api/admin/wallet/summary")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body) => {
+        if (body)
+          setSummary({
+            pointsCollectedFromPaidPrograms:
+              Number(body.pointsCollectedFromPaidPrograms) || 0,
+            paidPaymentCount: Number(body.paidPaymentCount) || 0,
+          });
+      })
+      .catch(() => {});
+  }, []);
+  return (
+    <div className="stat">
+      <span>Paid points</span>
+      <b>{summary.pointsCollectedFromPaidPrograms}</b>
+      <small>{summary.paidPaymentCount} payments</small>
+    </div>
+  );
+}
+function AdminWallet() {
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const load = () => {
+    setLoading(true);
+    fetch("/api/admin/wallet/summary")
+      .then((response) => (response.ok ? response.json() : null))
+      .then(setSummary)
+      .catch(() => setSummary(null))
+      .finally(() => setLoading(false));
+  };
+  useEffect(load, []);
+  const treasury = Number(summary?.adminMintTreasury || 0);
+  return (
+    <>
+      <Intro
+        title="Admin wallet"
+        action={
+          <button className="button" onClick={load} disabled={loading}>
+            Refresh
+          </button>
+        }
+      />
+      <section className="admin-wallet-grid">
+        <div className="detail-card admin-wallet-treasury">
+          <small>Mint treasury</small>
+          <strong>{loading ? "—" : treasury.toLocaleString()}</strong>
+          <span>points remaining</span>
+          <p>
+            Temporary seeded source for restoring trainee points. Future API
+            funding will replace this balance.
+          </p>
+        </div>
+        <div className="detail-card admin-wallet-stat">
+          <small>Points minted</small>
+          <strong>
+            {loading
+              ? "—"
+              : Number(summary?.totalPointsMinted || 0).toLocaleString()}
+          </strong>
+          <span>points sent to trainees</span>
+        </div>
+      </section>
+    </>
+  );
+}
 function Overview({ role, data, go, openProgram }) {
   const stats =
     role === "admin"
@@ -646,6 +732,7 @@ function Overview({ role, data, go, openProgram }) {
             <small>Now</small>
           </div>
         ))}
+        {role === "admin" && <AdminPaidPoints />}
       </div>
       <section>
         <div className="section-title">
@@ -726,6 +813,8 @@ function Programs({ data, set, notice }) {
     title: "",
     description: "",
     status: "published",
+    programType: "free",
+    pricePoints: 0,
   });
   const open = (program) => {
     setEditing(program || { id: null });
@@ -734,16 +823,26 @@ function Programs({ data, set, notice }) {
       title: program?.title || "",
       description: program?.description || "",
       status: (program?.status || "Draft").toLowerCase(),
+      programType: program?.program_type === "paid" ? "paid" : "free",
+      pricePoints: Number(program?.price_points || 0),
     });
   };
   const save = async (e) => {
     e.preventDefault();
+    const programType = form.programType === "paid" ? "paid" : "free";
+    const pricePoints =
+      programType === "paid"
+        ? Math.max(0, Math.floor(Number(form.pricePoints) || 0))
+        : 0;
+    if (programType === "paid" && pricePoints <= 0)
+      return notice("Paid programs need a points price greater than zero");
+    const payload = { ...form, programType, pricePoints };
     const response = await fetch(
       editing.id ? `/api/programs/${editing.id}` : "/api/programs",
       {
         method: editing.id ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       },
     );
     const body = await response.json();
@@ -857,6 +956,32 @@ function Programs({ data, set, notice }) {
                 <option value="archived">Archived</option>
               </select>
             </label>
+            <label>
+              Program type
+              <select
+                value={form.programType}
+                onChange={(e) =>
+                  setForm({ ...form, programType: e.target.value })
+                }
+              >
+                <option value="free">Free</option>
+                <option value="paid">Paid</option>
+              </select>
+            </label>
+            {form.programType === "paid" && (
+              <label>
+                Fee (points)
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={form.pricePoints}
+                  onChange={(e) =>
+                    setForm({ ...form, pricePoints: e.target.value })
+                  }
+                />
+              </label>
+            )}
             <div className="modal-actions">
               <button className="button primary">Save</button>
               {editing.id && (
@@ -921,6 +1046,26 @@ function Programs({ data, set, notice }) {
   );
 }
 function Applications({ data, set, notice, apiOnline, role }) {
+  const remove = async (application) => {
+    if (!window.confirm(`Remove ${application.name} from this program?`))
+      return;
+    const response = await fetch(`/api/applications/${application.id}`, {
+      method: "DELETE",
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      return notice(body.error || "Could not remove application.");
+    }
+    set({
+      ...data,
+      applications: data.applications.filter(
+        (item) => item.id !== application.id,
+      ),
+    });
+    notice(
+      "Removed from program. Payment remains with admin; a new application is unpaid.",
+    );
+  };
   const decide = async (id, status) => {
     if (!apiOnline) return notice("Reconnect before accepting applications.");
     const response = await fetch(`/api/applications/${id}/decision`, {
@@ -982,22 +1127,65 @@ function Applications({ data, set, notice, apiOnline, role }) {
                   <span className="status">{a.status}</span>
                 </td>
                 <td>
-                  {a.status === "Pending" &&
-                    (role === "trainer" ? (
+                  {a.program_type === "paid" ? (
+                    <>
                       <button
                         className="button small"
-                        onClick={() => decide(a.id, "Rejected")}
+                        onClick={() =>
+                          notice(
+                            "Open the program Applications screen to view QR.",
+                          )
+                        }
                       >
-                        Reject
-                      </button>
-                    ) : (
+                        QR
+                      </button>{" "}
                       <button
-                        className="button small primary"
-                        onClick={() => decide(a.id, "Approved")}
+                        className="button small danger-button"
+                        onClick={() => remove(a)}
                       >
-                        Accept
+                        Remove
                       </button>
-                    ))}
+                    </>
+                  ) : (
+                    a.status === "Pending" &&
+                    (role === "trainer" ? (
+                      a.program_type === "paid" ? null : (
+                        <button
+                          className="button small"
+                          onClick={() => decide(a.id, "Rejected")}
+                        >
+                          Reject
+                        </button>
+                      )
+                    ) : (
+                      <>
+                        {a.program_type !== "paid" && (
+                          <button
+                            className="button small primary"
+                            onClick={() => decide(a.id, "Approved")}
+                          >
+                            Accept
+                          </button>
+                        )}{" "}
+                        {a.program_type !== "paid" && (
+                          <button
+                            className="button small danger-button"
+                            onClick={() => decide(a.id, "Rejected")}
+                          >
+                            Reject
+                          </button>
+                        )}
+                      </>
+                    ))
+                  )}
+                  {a.program_type !== "paid" && (
+                    <button
+                      className="button small danger-button"
+                      onClick={() => remove(a)}
+                    >
+                      Remove
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -1583,6 +1771,170 @@ function AdminMaterials({
     </div>
   );
 }
+function ProgramPayment({ program, notice, back }) {
+  const [data, setData] = useState({
+    payments: [],
+    total: 0,
+    count: 0,
+    program: null,
+  });
+  const [programType, setProgramType] = useState(
+    program?.program_type === "paid" ? "paid" : "free",
+  );
+  const [pricePoints, setPricePoints] = useState(
+    Number(program?.price_points || 0),
+  );
+  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const response = await fetch(
+        `/api/admin/programs/${program.id}/payments`,
+      );
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok)
+        throw new Error(body.error || "Could not load payments");
+      setData({
+        payments: Array.isArray(body.payments) ? body.payments : [],
+        total: Number(body.total) || 0,
+        count: Number(body.count) || 0,
+        program: body.program || null,
+      });
+      if (body.program) {
+        setProgramType(body.program.program_type === "paid" ? "paid" : "free");
+        setPricePoints(Number(body.program.price_points || 0));
+      }
+    } catch (error) {
+      notice(error.message || "Could not load payments");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [program.id]);
+
+  const savePricing = async (e) => {
+    e.preventDefault();
+    const type = programType === "paid" ? "paid" : "free";
+    const fee =
+      type === "paid" ? Math.max(0, Math.floor(Number(pricePoints) || 0)) : 0;
+    if (type === "paid" && fee <= 0)
+      return notice("Paid programs need a points price greater than zero");
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/programs/${program.id}/pricing`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ programType: type, pricePoints: fee }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) return notice(body.error || "Could not save");
+      notice("Payment settings saved");
+      await load();
+    } catch {
+      notice("Could not save payment settings");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const current = data.program || program;
+
+  return (
+    <>
+      <section className="detail-card">
+        <h3>Payment</h3>
+        <p>{current?.title || program.title}</p>
+      </section>
+
+      <section className="detail-card">
+        <h3>Setting</h3>
+        <form className="profile-form" onSubmit={savePricing}>
+          <label>
+            Program type
+            <select
+              value={programType}
+              onChange={(e) => setProgramType(e.target.value)}
+            >
+              <option value="free">Free</option>
+              <option value="paid">Paid</option>
+            </select>
+          </label>
+          {programType === "paid" && (
+            <label>
+              Fee (points)
+              <input
+                type="number"
+                min="1"
+                required
+                value={pricePoints}
+                onChange={(e) => setPricePoints(e.target.value)}
+              />
+            </label>
+          )}
+          <button className="button primary" disabled={saving}>
+            {saving ? "Saving..." : "Save"}
+          </button>
+        </form>
+      </section>
+
+      <section className="detail-card">
+        <h3>Payment tracking</h3>
+        <div className="report-grid">
+          <div>
+            <span>Collected</span>
+            <b>{data.total}</b>
+          </div>
+          <div>
+            <span>Payments</span>
+            <b>{data.count}</b>
+          </div>
+          <div>
+            <span>Type</span>
+            <b>
+              {(current?.program_type || "free") === "paid" ? "Paid" : "Free"}
+            </b>
+          </div>
+        </div>
+        {loading && <p className="empty">Loading</p>}
+        <div className="table">
+          <table>
+            <thead>
+              <tr>
+                <th>Trainee</th>
+                <th>ID</th>
+                <th>Amount</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.payments.length ? (
+                data.payments.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.sender_name || "-"}</td>
+                    <td>{p.sender_public_id || "-"}</td>
+                    <td>{p.amount}</td>
+                    <td>{new Date(p.created_at).toLocaleString()}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={4} className="empty">
+                    No payments yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}
 function ProgramAdmin({ program, data, set, notice, back }) {
   const [tab, setTab] = useState("menu");
   const [assessments, setAssessments] = useState([]);
@@ -1598,7 +1950,12 @@ function ProgramAdmin({ program, data, set, notice, back }) {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        status: status === "Approved" ? "approved" : "needs_changes",
+        status:
+          status === "Approved"
+            ? "approved"
+            : status === "Rejected"
+              ? "rejected"
+              : "needs_changes",
         reason:
           status === "Approved"
             ? null
@@ -1614,7 +1971,32 @@ function ProgramAdmin({ program, data, set, notice, back }) {
         application.id === item.id ? { ...application, status } : application,
       ),
     });
-    notice(status === "Approved" ? "Trainee accepted." : "Changes requested.");
+    notice(
+      status === "Approved"
+        ? "Trainee accepted."
+        : status === "Rejected"
+          ? "Trainee rejected."
+          : "Changes requested.",
+    );
+  };
+  const removeApplication = async (item) => {
+    if (!window.confirm(`Remove ${item.name} from this program?`)) return;
+    const response = await fetch(`/api/applications/${item.id}`, {
+      method: "DELETE",
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      return notice(body.error || "Could not remove application.");
+    }
+    set({
+      ...data,
+      applications: data.applications.filter(
+        (application) => application.id !== item.id,
+      ),
+    });
+    notice(
+      "Removed from program. Payment remains with admin; a new application is unpaid.",
+    );
   };
   useEffect(() => {
     fetch(`/api/programs/${program.id}/assessments`)
@@ -1656,6 +2038,7 @@ function ProgramAdmin({ program, data, set, notice, back }) {
             <button onClick={() => setTab("resources")}>Resources</button>
             <button onClick={() => setTab("assessments")}>Assessments</button>
             <button onClick={() => setTab("attendance")}>Attendance</button>
+            <button onClick={() => setTab("payment")}>Payment</button>
           </div>
         </>
       ) : (
@@ -1694,14 +2077,32 @@ function ProgramAdmin({ program, data, set, notice, back }) {
                         >
                           QR
                         </button>{" "}
-                        {item.status === "Pending" && (
-                          <button
-                            className="button small primary"
-                            onClick={() => decide(item, "Approved")}
-                          >
-                            Accept
-                          </button>
-                        )}
+                        {item.program_type === "paid"
+                          ? null
+                          : item.status === "Pending" && (
+                              <>
+                                <button
+                                  className="button small primary"
+                                  onClick={() => decide(item, "Approved")}
+                                >
+                                  Accept
+                                </button>{" "}
+                                {item.program_type !== "paid" && (
+                                  <button
+                                    className="button small danger-button"
+                                    onClick={() => decide(item, "Rejected")}
+                                  >
+                                    Reject
+                                  </button>
+                                )}
+                              </>
+                            )}
+                        <button
+                          className="button small danger-button"
+                          onClick={() => removeApplication(item)}
+                        >
+                          Remove
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -1736,6 +2137,13 @@ function ProgramAdmin({ program, data, set, notice, back }) {
           )}{" "}
           {tab === "attendance" && (
             <ProgramAttendance program={program} notice={notice} />
+          )}{" "}
+          {tab === "payment" && (
+            <ProgramPayment
+              program={program}
+              notice={notice}
+              back={() => setTab("menu")}
+            />
           )}{" "}
           {qrTrainee && (
             <TraineeQrCard
@@ -1952,13 +2360,14 @@ function Table({ title, description, rows }) {
     </>
   );
 }
-function MyPrograms({ data, initialId }) {
+function MyPrograms({ data, initialId, notice }) {
   const [selected, setSelected] = useState(
     () =>
       data.programs.find(
         (program) => String(program.id) === String(initialId),
       ) || null,
   );
+  const [paying, setPaying] = useState(null);
   const applied = data.programs
     .map((program) => ({
       program,
@@ -1969,12 +2378,27 @@ function MyPrograms({ data, initialId }) {
       ),
     }))
     .filter((item) => item.application);
+  if (paying)
+    return (
+      <ReusablePaidProgramPayment
+        program={paying.program}
+        application={paying.application}
+        notice={notice}
+        back={() => setPaying(null)}
+        onReapply={() => {
+          setPaying(null);
+          setSelected(paying.program);
+        }}
+        onPaid={() => setPaying(null)}
+      />
+    );
   return (
     <>
       {selected ? (
         <ProgramTabs
           program={selected}
           data={data}
+          notice={notice}
           back={() => setSelected(null)}
         />
       ) : (
@@ -1982,42 +2406,60 @@ function MyPrograms({ data, initialId }) {
           <Intro title="My programs" />
           {applied.length ? (
             <div className="cards">
-              {applied.map(({ program, application }) => (
-                <article className="program-card" key={program.id}>
-                  <div className="program-card-image">
-                    {program.cover_file_key ? (
-                      <img src={`/api/programs/${program.id}/cover`} alt="" />
-                    ) : (
-                      <span>{program.title[0]}</span>
-                    )}
-                  </div>
-                  <div>
-                    <span
-                      className={
-                        ["Approved", "Accepted", "Enrolled"].includes(
-                          application.status,
-                        )
-                          ? "tag dark"
-                          : "tag"
-                      }
-                    >
-                      {application.status}
-                    </span>
-                    <h3>{program.title}</h3>
-                    <p>{program.description}</p>
-                    {["Approved", "Accepted", "Enrolled"].includes(
-                      application.status,
-                    ) && (
-                      <button
-                        className="button"
-                        onClick={() => setSelected(program)}
-                      >
-                        Open
-                      </button>
-                    )}
-                  </div>
-                </article>
-              ))}
+              {applied.map(({ program, application }) => {
+                const paid =
+                  String(program.program_type || "").toLowerCase() === "paid" &&
+                  Number(program.price_points || 0) > 0;
+                const approved = ["approved", "accepted", "enrolled"].includes(
+                  String(application.status || "").toLowerCase(),
+                );
+                const rejected =
+                  String(application.status || "").toLowerCase() === "rejected";
+                const paidUnpaid = paid && !rejected && !application.paid_at;
+                const canOpen = paid ? Boolean(application.paid_at) : approved;
+                const label = paidUnpaid
+                  ? "Pending"
+                  : paid && application.paid_at
+                    ? "Open"
+                    : application.status;
+                return (
+                  <article className="program-card" key={program.id}>
+                    <div className="program-card-image">
+                      {program.cover_file_key ? (
+                        <img src={`/api/programs/${program.id}/cover`} alt="" />
+                      ) : (
+                        <span>{program.title[0]}</span>
+                      )}
+                      <span className="program-card-status">{label}</span>
+                      <span className="program-card-price">
+                        {paid
+                          ? `${Number(program.price_points)} points`
+                          : "Free"}
+                      </span>
+                    </div>
+                    <div>
+                      <h3>{program.title}</h3>
+                      <p>{program.description}</p>
+                      {paidUnpaid && (
+                        <button
+                          className="button primary"
+                          onClick={() => setPaying({ program, application })}
+                        >
+                          Apply
+                        </button>
+                      )}
+                      {canOpen && (
+                        <button
+                          className="button"
+                          onClick={() => setSelected(program)}
+                        >
+                          Open
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           ) : (
             <Empty title="No programs" />
@@ -2027,12 +2469,158 @@ function MyPrograms({ data, initialId }) {
     </>
   );
 }
-function ProgramTabs({ program, data }) {
+function LegacyPaidProgramPayment({
+  program,
+  application,
+  notice,
+  back,
+  onPaid,
+}) {
+  const amount = Number(program?.price_points || 0);
+  const [step, setStep] = useState("transfer");
+  const [password, setPassword] = useState("");
+  const [invoice, setInvoice] = useState(null);
+  const [slot, setSlot] = useState(() => Math.floor(Date.now() / 30000));
+  const [qr, setQr] = useState("");
+  const [paying, setPaying] = useState(false);
+
+  useEffect(() => {
+    const timer = setInterval(() => setSlot((s) => s + 1), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Simple web3-style payment reference QR; expires/rotates every 30 seconds.
+  const qrValue = `myanseed:pay:${program.id}:${amount}:${slot}`;
+  useEffect(() => {
+    QRCode.toDataURL(qrValue, { width: 300, margin: 2 })
+      .then(setQr)
+      .catch(() => {});
+  }, [qrValue]);
+
+  const confirm = async () => {
+    if (!application) return;
+    setPaying(true);
+    try {
+      const response = await fetch(`/api/applications/${application.id}/pay`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ points: amount, password }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok)
+        return notice(body.error || "Could not pay for program");
+      setInvoice(body.invoice || { number: "INV-PENDING", amount });
+      setStep("invoice");
+      notice("Payment transferred.");
+    } catch {
+      notice("Could not pay for program");
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  return (
+    <section className="detail-card paid-program-payment">
+      <h3>
+        {step === "transfer"
+          ? "Transfer"
+          : step === "confirm"
+            ? "Confirm transfer"
+            : "Invoice"}
+      </h3>
+      <p>
+        <b>{program.title}</b>
+      </p>
+      <p>
+        Pay <b>{amount} points</b> to the admin.
+      </p>
+      {step === "transfer" &&
+        (qr ? (
+          <div className="qr-code-display">
+            <img src={qr} alt="Payment QR" />
+          </div>
+        ) : (
+          <p className="empty">Generating QR...</p>
+        ))}
+      {step === "transfer" && (
+        <>
+          <p>
+            <small>Transfer the exact amount, then continue.</small>
+          </p>
+          <button className="button primary" onClick={() => setStep("confirm")}>
+            Continue
+          </button>
+        </>
+      )}
+      {step === "confirm" && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            confirm();
+          }}
+          className="profile-form"
+        >
+          <label>
+            Password
+            <input
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+              autoFocus
+            />
+          </label>
+          <button className="button primary" type="submit" disabled={paying}>
+            {paying ? "Transferring..." : "Confirm transfer"}
+          </button>
+        </form>
+      )}
+      {step === "invoice" && invoice && (
+        <div className="detail-card">
+          <p>
+            <b>{invoice.number}</b>
+          </p>
+          <p>
+            {invoice.amount} points transferred for {program.title}.
+          </p>
+          <button
+            className="button primary"
+            type="button"
+            onClick={() => window.location.reload()}
+          >
+            Open training
+          </button>
+        </div>
+      )}
+      {step !== "invoice" && (
+        <button className="button" type="button" onClick={back}>
+          Back
+        </button>
+      )}
+    </section>
+  );
+}
+
+function ProgramTabs({ program, data, notice }) {
   const [tab, setTab] = useState("menu");
   const [sessions, setSessions] = useState([]);
   const [materials, setMaterials] = useState([]);
   const [assessments, setAssessments] = useState([]);
   const [trainers, setTrainers] = useState([]);
+  const [paying, setPaying] = useState(false);
+  const application = data.applications.find(
+    (a) =>
+      String(a.program_id) === String(program.id) ||
+      a.program === program.title,
+  );
+  const isPaidProgram =
+    program.program_type === "paid" && Number(program.price_points || 0) > 0;
+  const alreadyPaid = Boolean(application?.paid_at);
+  const paymentDue =
+    isPaidProgram &&
+    !alreadyPaid &&
+    application &&
+    ["Approved", "Accepted", "Enrolled"].includes(application.status);
   useEffect(() => {
     fetch(`/api/programs/${program.id}/trainers`)
       .then((r) => (r.ok ? r.json() : []))
@@ -2066,7 +2654,14 @@ function ProgramTabs({ program, data }) {
   }));
   return (
     <>
-      {tab === "menu" ? (
+      {paying ? (
+        <ReusablePaidProgramPayment
+          program={program}
+          application={application}
+          notice={notice}
+          back={() => setPaying(false)}
+        />
+      ) : tab === "menu" ? (
         <div className="program-menu">
           <button onClick={() => setTab("overview")}>Overview</button>
           <button onClick={() => setTab("sessions")}>Sessions</button>
@@ -2110,6 +2705,27 @@ function ProgramTabs({ program, data }) {
               ) : (
                 <p>No marked assessments</p>
               )}
+              {paymentDue && (
+                <div className="pay-card">
+                  <h4>Program fee</h4>
+                  <p>
+                    This is a paid program. It costs{" "}
+                    <b>{Number(program.price_points)} points</b>.
+                  </p>
+                  <button
+                    className="button primary"
+                    onClick={() => setPaying(true)}
+                  >
+                    Pay {Number(program.price_points)} points
+                  </button>
+                </div>
+              )}
+              {isPaidProgram && alreadyPaid && (
+                <p>
+                  Program fee paid:{" "}
+                  <b>{Number(application.paid_points)} points</b>
+                </p>
+              )}
             </div>
           )}
           {tab === "sessions" && (
@@ -2142,12 +2758,27 @@ function ProgramTabs({ program, data }) {
     </>
   );
 }
+const MYANMAR_LOCATIONS = {
+  Yangon: ["Bahan", "Hlaing", "Kamayut", "Mayangone", "Sanchaung", "Tamwe"],
+  Mandalay: [
+    "Aungmyaythazan",
+    "Chanayethazan",
+    "Chanmyathazi",
+    "Maha Aungmyay",
+    "Pyigyidagun",
+  ],
+  Naypyidaw: ["Dekkhinathiri", "Ottarathiri", "Pobbathiri", "Zabuthiri"],
+  Mawlamyine: ["Chanmyathazi", "Mawlamyine", "Myaingthayar"],
+};
+
 function Profile({ account, role }) {
   const [form, setForm] = useState({
     name: "",
     email: account.email,
     phone: "",
     organization: "",
+    city: "",
+    township: "",
   });
   const [notice, setNotice] = useState("");
   const [resetRequested, setResetRequested] = useState(false);
@@ -2161,6 +2792,7 @@ function Profile({ account, role }) {
           phone: profile.phone || "",
           organization: profile.organization || "",
           city: profile.city || "",
+          township: profile.township || "",
         }),
       )
       .catch(() => setNotice("Profile unavailable"));
@@ -2180,6 +2812,7 @@ function Profile({ account, role }) {
         phone: form.phone,
         organization: form.organization,
         city: form.city,
+        township: form.township,
       }),
     });
     const body = await response.json();
@@ -2229,10 +2862,35 @@ function Profile({ account, role }) {
             onChange={update}
           />
         </label>
-        <label>
-          City
-          <input name="city" required value={form.city} onChange={update} />
-        </label>
+        <div className="profile-location-grid">
+          <label>
+            City
+            <select name="city" required value={form.city} onChange={update}>
+              <option value="">Choose city</option>
+              {Object.keys(MYANMAR_LOCATIONS).map((city) => (
+                <option key={city} value={city}>
+                  {city}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Township
+            <select
+              name="township"
+              required
+              value={form.township}
+              onChange={update}
+            >
+              <option value="">Choose township</option>
+              {(MYANMAR_LOCATIONS[form.city] || []).map((township) => (
+                <option key={township} value={township}>
+                  {township}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <button className="button primary">Save</button>
         <button
           type="button"
@@ -2635,6 +3293,8 @@ function People({ role, notice }) {
   const [rows, setRows] = useState([]);
   const [qrTrainee, setQrTrainee] = useState(null);
   const [menuRow, setMenuRow] = useState(null);
+  const [mintRow, setMintRow] = useState(null);
+  const [mintAmount, setMintAmount] = useState("");
   const [trainerPrograms, setTrainerPrograms] = useState([]);
   const [assignProgram, setAssignProgram] = useState("");
   const [form, setForm] = useState({
@@ -2694,6 +3354,30 @@ function People({ role, notice }) {
     if (!response.ok)
       return notice(body.error || "Could not reset account password");
     notice(`Password reset for ${row.name}. Temporary password: myanseed1234!`);
+  };
+  const mintPoints = async (row) => {
+    const amount = Number(mintAmount);
+    if (!amount || amount <= 0)
+      return notice("Enter a whole number of points greater than zero");
+    const note = `Minted for ${row.name}`;
+    const response = await fetch("/api/admin/wallet/mint", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ traineeId: row.id, amount, note }),
+    });
+    const body = await response.json();
+    if (!response.ok) return notice(body.error || "Could not mint points");
+    setMintRow(null);
+    setMintAmount("");
+    notice(
+      `Minted ${amount.toLocaleString()} points to ${row.name}. ${
+        body.treasuryRemaining?.toLocaleString?.() ?? "0"
+      } remain in the admin treasury.`,
+    );
+    const refreshed = await fetch(
+      `/api/admin/${role === "trainer" ? "trainers" : "trainees"}`,
+    );
+    setRows(refreshed.ok ? await refreshed.json() : rows);
   };
   return (
     <>
@@ -2928,6 +3612,25 @@ function People({ role, notice }) {
                           >
                             Reset password
                           </button>
+                          <div className="row-mint">
+                            <label>
+                              Mint points
+                              <input
+                                type="number"
+                                min="1"
+                                value={mintAmount}
+                                onChange={(e) => setMintAmount(e.target.value)}
+                                placeholder="Points"
+                              />
+                            </label>
+                            <button
+                              className="button small"
+                              onClick={() => mintPoints(row)}
+                              disabled={!mintAmount || Number(mintAmount) <= 0}
+                            >
+                              Mint
+                            </button>
+                          </div>
                         </span>
                       )}
                     </span>
@@ -2944,9 +3647,19 @@ function People({ role, notice }) {
     </>
   );
 }
-function Browse({ data, notice, go, openProgram }) {
+function Browse({ data, account, notice, go, openProgram }) {
   const [selected, setSelected] = useState(null);
   const [reason, setReason] = useState("");
+  const [payingBrowse, setPayingBrowse] = useState(null);
+  const [balance, setBalance] = useState(null);
+  useEffect(() => {
+    fetch("/api/wallet")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => {
+        if (body) setBalance(Number(body.balance) || 0);
+      })
+      .catch(() => {});
+  }, [account?.id]);
   const submit = async (e) => {
     e.preventDefault();
     const response = await fetch("/api/applications", {
@@ -2956,14 +3669,45 @@ function Browse({ data, notice, go, openProgram }) {
     });
     const body = await response.json();
     if (!response.ok) return notice(body.error || "Could not apply.");
+    const submitted = {
+      ...(body.application || {}),
+      program_id: selected.id,
+      status: body.application?.status || "Pending",
+    };
+    const submittedProgram = selected;
     setSelected(null);
     setReason("");
+    if (
+      String(submittedProgram.program_type || "").toLowerCase() === "paid" &&
+      Number(submittedProgram.price_points || 0) > 0
+    ) {
+      setPayingBrowse({ p: submittedProgram, applied: submitted });
+      return;
+    }
     notice("Application sent.");
     window.location.reload();
   };
-  return (
+  return payingBrowse ? (
+    <ReusablePaidProgramPayment
+      program={payingBrowse.p}
+      application={payingBrowse.applied}
+      notice={notice}
+      back={() => setPayingBrowse(null)}
+      onReapply={() => {
+        setPayingBrowse(null);
+        setSelected(payingBrowse.p);
+        setReason("");
+      }}
+      onPaid={() => setPayingBrowse(null)}
+    />
+  ) : (
     <>
-      <Intro title="Explore" />
+      <div className="explore-heading">
+        <Intro title="Explore" />
+        {balance !== null && (
+          <span className="explore-balance">{balance} points</span>
+        )}
+      </div>
       <div className="cards">
         {data.programs
           .filter((p) => p.status === "Published")
@@ -2971,6 +3715,23 @@ function Browse({ data, notice, go, openProgram }) {
             const applied = data.applications.find(
               (a) => a.program_id === p.id || a.program === p.title,
             );
+            const paid =
+              String(p.program_type || "").toLowerCase() === "paid" &&
+              Number(p.price_points || 0) > 0;
+            const approved =
+              applied &&
+              ["approved", "accepted", "enrolled"].includes(
+                String(applied.status || "").toLowerCase(),
+              );
+            const rejected =
+              String(applied?.status || "").toLowerCase() === "rejected";
+            const paidUnpaid = paid && !rejected && !applied?.paid_at;
+            const canOpen = paid ? Boolean(applied?.paid_at) : approved;
+            const label = paidUnpaid
+              ? "Pending"
+              : paid && applied?.paid_at
+                ? "Open"
+                : p.status || "Published";
             return (
               <article className="program-card" key={p.id}>
                 <div className="program-card-image">
@@ -2979,41 +3740,51 @@ function Browse({ data, notice, go, openProgram }) {
                   ) : (
                     <span>{p.title[0]}</span>
                   )}
+                  <span className="program-card-status">{label}</span>
+                  <span className="program-card-price">
+                    {paid ? `${Number(p.price_points)} points` : "Free"}
+                  </span>
                 </div>
                 <div>
-                  <span className="tag dark">
-                    {applied ? applied.status : "Open"}
-                  </span>
                   <h3>{p.title}</h3>
                   <p>{p.description}</p>
-                  {applied ? (
-                    ["Approved", "Accepted", "Enrolled"].includes(
-                      applied.status,
-                    ) ? (
-                      <button
-                        className="button"
-                        onClick={() =>
-                          openProgram(
-                            data.programs.find(
-                              (program) =>
-                                String(program.id) ===
-                                String(applied.program_id),
-                            ) || p,
-                          )
+                  {paidUnpaid ? (
+                    <button
+                      className="button primary"
+                      onClick={() => {
+                        if (!applied) {
+                          setSelected(p);
+                          setReason("");
+                        } else {
+                          setPayingBrowse({ p, applied });
                         }
-                      >
-                        Open
-                      </button>
-                    ) : (
-                      <button
-                        className="button"
-                        onClick={() =>
-                          notice("Application pending admin approval.")
-                        }
-                      >
-                        Pending
-                      </button>
-                    )
+                      }}
+                    >
+                      Apply
+                    </button>
+                  ) : canOpen ? (
+                    <button
+                      className="button"
+                      onClick={() =>
+                        openProgram(
+                          data.programs.find(
+                            (program) =>
+                              String(program.id) === String(applied.program_id),
+                          ) || p,
+                        )
+                      }
+                    >
+                      Open
+                    </button>
+                  ) : applied && !rejected ? (
+                    <button
+                      className="button"
+                      onClick={() =>
+                        notice("Application pending admin approval.")
+                      }
+                    >
+                      Pending
+                    </button>
                   ) : (
                     <button
                       className="button primary"

@@ -72,10 +72,6 @@ export default function ProfileQrs({ account }) {
       <div className="profile-qr-stack">
         <section className="profile-qr-choice">
           <h3>Personal login QR</h3>
-          <p>
-            Keep private. Do not show or send this QR to anyone. It gives access
-            to your account.
-          </p>
           <button
             className="button"
             disabled={busy}
@@ -87,14 +83,9 @@ export default function ProfileQrs({ account }) {
                 ? "Show login QR"
                 : "Create login QR"}
           </button>
-          <small>
-            Creating a new login QR replaces your previous one. Save it before
-            signing out.
-          </small>
         </section>
         <section className="profile-qr-choice">
           <h3>Attendance QR</h3>
-          <p>Show this QR to the admin to record your session attendance.</p>
           <button
             className="button"
             disabled={!attendanceImage}

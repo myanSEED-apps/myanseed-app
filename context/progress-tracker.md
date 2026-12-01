@@ -2,7 +2,91 @@
 
 ## Completed
 
+- Slice `0.0.137`: replaced unlimited admin trainee minting with an atomic temporary `admin-mint` treasury seeded at `10,000,000` points; each successful mint decrements it and the API reports the remaining balance. `npm run format:check`, `npm run build`, and `npm test` passed; live database migration/mint verification remains unverified.
+
+- Slice `0.0.138`: added an Admin Wallet navigation tab showing the remaining mint treasury and total minted points from the admin wallet summary endpoint. Browser visual verification remains unverified.
+
+- Slice `0.0.136`: widened the wallet transfer card and made the recipient/search row flexible; expanded Profile for desktop with a two-column form and retained a single-column mobile layout. `npm run format:check`, `npm run build`, and `npm test` passed; browser visual verification remains unverified.
+
+- Slice `0.0.135`: simplified Wallet Receive for mobile and desktop, changed recent recipients to a vertical scrollable stack, reduced the Scan QR button width while typing, and changed wallet/paid-program invoice filenames to `invoice-last4transactionid-date-recipient.jpg`. `npm run format:check`, `npm run build`, and `npm test` passed; browser visual/download verification remains unverified.
+
+- Slice `0.0.134`: fixed `scripts/init-db.mjs` to use its declared PostgreSQL `client` for the township migration instead of an undefined `pool`. `node --check` passed; live `npm run db:init` could not connect to local PostgreSQL in the sandbox (`EPERM` on port 5432).
+
+- Slice `0.0.133`: upgraded Profile QR cards to a parallel two-column layout on larger screens and removed redundant helper copy. Added persisted profile township data with city and township select controls, including responsive stacking on small screens. Automated tests/build/format checks passed; browser visual verification and live profile migration remain **unverified**.
+
+- Slice `0.0.132`: fixed wallet invoice receipt spacing and long transaction-ID wrapping, added a visible gap between actions, changed `Download invoice` to a white secondary button, kept `Done` black, and simplified the downloaded filename to `wallet-invoice.jpg`. Automated tests/build/format checks passed; browser download verification remains **unverified**.
+
+- Slice `0.0.131`: merged Wallet payment confirmation details, note selection, password authorization, and actions into one card and removed the separate verification message card. Automated tests/build/format checks passed; browser visual verification remains **unverified**.
+
+- Slice `0.0.130`: refreshed the Wallet screens with Apple-style hierarchy: a softer balance banner, segmented Transfer/Receive/History navigation, wider breathing room, rounded controls, and a quieter transfer card. Automated tests/build/format checks passed; browser visual verification remains **unverified**.
+
+- Slice `0.0.129`: simplified the Wallet transfer UI by moving note presets into receiver confirmation and renaming invoice actions to `Download invoice`/`Download`. Automated tests/build/format checks passed; browser visual verification remains **unverified**.
+
+- Slice `0.0.128`: upgraded Wallet transfers with recent recipient cards, live recipient resolution, Training/Payment/Friends note presets, note-aware receiver confirmation, and a completed-transfer invoice screen. Wallet history rows can also download JPG invoices containing transaction ID, date, time, receiver, amount, receiver ID, and note. The transfer API now returns the transaction creation timestamp and exposes party public IDs. Automated tests/build/format/server syntax passed; browser download and live transfer verification remain **unverified**.
+
+- Slice `0.0.127`: upgraded Wallet Transfer with debounced recipient lookup while typing, visible found/error feedback, and confirmation copy that identifies verification and password authorization before sending. Tests/build/syntax passed; browser recipient lookup remains unverified.
+
+- Slice `0.0.126`: paid cards now show `Apply` before payment and `Open` immediately after `paid_at` is set. Paid access no longer depends on an application approval label, preventing a leftover Pending action after successful payment. Tests/build/syntax passed; browser verification remains unverified.
+
+- Slice `0.0.125`: paid cards now show `Pending` and a `Payment` action before payment; after payment both the card state and action become `Open`. The image badge and price remain in the top corners. Tests/build/syntax passed; browser verification remains unverified.
+
+- Slice `0.0.124`: moved the `Published` badge to the program image's top left and the price to the top right; paid cards no longer use an admin approval message. Invoice downloads now generate a JPG image with invoice number, transaction ID, program, amount, date, and time. Tests/build/syntax passed; browser visual/download verification remains unverified.
+
+- Slice `0.0.123`: fixed paid Explore `Apply` to open the application form when no application exists, then continue to payment after submission. Payment now updates the resolved application and creates the offered enrollment needed to open training. Automated tests/build/format/syntax passed; browser and live database verification remain unverified. See [current state](current-state.md#slice-00123--reapply-from-a-paid-program-card).
+
+- Slice `0.0.122`: changed the removed-application recovery action to reopen the application form for the same program, so trainees can reapply directly from the payment screen without a full reload. Tests/build passed; browser interaction remains unverified.
+
+- Slice `0.0.121`: added a recovery action for removed/unavailable paid applications that reloads the trainee's application data and returns to Explore, allowing a fresh Apply flow instead of leaving stale payment state on screen. Tests/build passed; browser verification remains unverified.
+
+- Slice `0.0.120`: clarified the real missing-application state in payment errors. A 404 now tells the trainee the application was removed/unavailable and to return to Explore and apply again, instead of showing a generic failure. Tests/build passed; browser workflow remains unverified.
+
+- Slice `0.0.119`: fixed the program-ID payment fallback query so the literal `current` route marker is never compared to a UUID column. The backend now uses separate valid SQL branches for application-ID and program-ID payment resolution. Tests/build/syntax passed.
+
+- Slice `0.0.118`: made paid payment resolution robust by allowing the payment request to identify the trainee application by program ID when the application ID is absent or stale. The server still verifies trainee ownership and paid-program data before charging. Tests/build passed; live payment verification remains unverified.
+
+- Slice `0.0.117`: diagnosed a race where the payment screen could render before its application lookup completed. Confirmation now synchronously resolves `/api/my/applications` by program ID immediately before payment, then submits the resolved application ID. Tests/build passed; browser/live payment verification remains unverified.
+
+- Slice `0.0.116`: fixed payment screens that received a program without an application ID by resolving the trainee's current application from `/api/my/applications` before transfer. Confirmation now proceeds when the application exists in the backend. Tests/build/syntax passed; browser/live payment verification remains unverified.
+
+- Slice `0.0.115`: changed payment confirmation from form submission to a direct button handler, added a missing-application error, and retained inline backend errors. Tests/build/syntax passed; browser payment verification remains unverified.
+
+- Slice `0.0.114`: advanced the visible frontend slice label to `0.0.114`, added inline payment errors to the confirmation screen, and kept the admin-recipient transfer implementation current. The supplied screenshot was serving the older `0.0.101` bundle; a fresh frontend/server reload is required to see this code. Tests/build/syntax passed.
+
+- Slice `0.0.113`: changed the Explore card badge back to the program's `Published` status and made paid payment transfer points from the trainee account to the active admin account, recording the admin as transaction receiver. Tests/build/syntax passed; live wallet balance verification remains unverified.
+
+- Slice `0.0.112`: fixed participant removal by deleting related enrollment rows before the application, while retaining payment transactions; removal now returns detailed status and surfaces server errors. Confirmation transfer keeps a direct single-submit handler. Tests/build/syntax passed; live wallet verification remains unverified.
+
+- Slice `0.0.111`: made confirmation submission explicitly clickable, changed unpaid paid-program cards from Pending to Apply while preserving payment routing, and added Remove for trainees in both paid and free program application screens. Paid programs still expose no Accept/Reject actions. Tests/build passed; browser interaction remains unverified.
+
+- Slice `0.0.110`: redesigned the reusable paid payment, confirmation, and invoice screens with an Apple-style grouped card layout and step indicator. Invoice now includes invoice number, transaction ID, program, amount, transfer date/time, and a downloadable text invoice. Payment transactions now return their wallet transaction ID and exact creation time. Tests/build/syntax passed; browser download verification remains unverified.
+
+- Slice `0.0.109`: removing a paid participant now removes the application/enrollment while retaining the recorded payment for the admin; a later application starts unpaid and requires a new payment. The remove response explicitly reports `paymentRetained`. Tests/build/syntax passed; live wallet verification remains unverified.
+
+- Slice `0.0.108`: paid program cards now show their points cost and use the normal Apply presentation; after submission they still enter the wallet transfer flow. Paid application management now exposes only QR and Remove from program, with no Accept/Reject controls. Added an admin remove-application endpoint and removed payment-screen QR output. Tests/build/syntax passed; browser/live API verification remains unverified.
+
+- Slice `0.0.107`: removed the payment QR from the reusable paid-program Transfer screen and blocked rejection of paid applications in both the UI and decision API. Paid application rows retain Accept but do not expose Reject. Tests/build/syntax passed; browser/live API verification remains unverified.
+
+- Slice `0.0.106`: paid applications now open Transfer immediately after a paid application is submitted, and existing non-rejected unpaid paid applications show Transfer regardless of approval label. Free applications retain the normal application flow. Tests, formatting, and build passed; browser payment navigation remains unverified.
+
+- Slice `0.0.105`: normalized paid-program and application statuses case-insensitively and changed the paid action label to `Transfer`, ensuring approved paid applications direct to the reusable transfer screen instead of falling through to a pending action. Tests and build passed; browser verification remains unverified.
+
+- Slice `0.0.104`: returned rejected Explore applications to the normal `Open`/`Apply` state instead of showing a disabled `Pending` action. Reapplying uses the existing server-supported rejected-application reset path. Tests and build passed; browser verification remains unverified.
+
+- Slice `0.0.103`: moved the reusable paid-program payment screen and payment helpers into `src/wallet/`, wired both Explore and My programs to that shared screen, and corrected the approved-unpaid card action so it opens Transfer while the card remains `Pending` until payment completes. Automated tests and production build passed; browser navigation remains unverified.
+
+- Slice `0.0.102`: changed paid-program access to a transfer → password confirmation → invoice flow. The payment endpoint verifies the trainee password inside the debit transaction and returns an invoice number; Explore shows the current points balance at top right. Approved unpaid paid-program applications remain `Pending` and cannot open training until the invoice is displayed and the trainee chooses Open training. Automated checks passed; browser/live payment verification remains unverified.
+
 - Slice `0.0.100`: simplified Admin Home insights, standardized Reports tabs, added trainer profile/assignment menus above rows, fixed menu/card overflow, and applied the supplied login background with a 10% overlay. Browser verification remains unverified.
+
+- Slice `0.0.101`: completed the trainee Wallet. Fixed the Wallet transfer request field so points transfers reach the `/api/wallet/transfer` endpoint and accept the public attendance QR as a recipient. Added `POST /api/applications/:id/pay` so trainees can pay a paid program's `price_points` from their wallet balance, marking the application paid. Added an admin "Mint points" action on each trainee row in Admin Trainees (uses `/api/admin/wallet/mint`). Clarified Wallet receive labeling so the public attendance QR is distinguished from the private login QR. Replaced the unavailable `Receive` lucide icon with `Download`. **Fixed "Could not load programs":** `/api/programs` selects `program_type, price_points`, but `walletSchema` was imported and never applied; it is now applied at server startup before listening and in `npm run db:init`. Wallet data fetching/transaction rendering corrected to match the `/api/wallet` response shape. `npm test`, `npm run build`, `npm run format:check`, `node --check server.js`, `node --check scripts/init-db.mjs` all pass; reproduced and verified upgrade of a non-wallet database plus `/api/programs` against a throwaway PostgreSQL instance. Browser verification remains unverified.
+
+- Admin rejection: admin `Pending` applications can be **Accepted** or **Rejected** (`PATCH /api/applications/:id/decision` `status=rejected`, reason required). Reject button added to admin `Applications` and `ProgramAdmin`. `npm test`, `npm run build`, `npm run format:check` pass.
+
+- Paid-program payment screen + status: **paid** programs require payment; paid-unpaid shows **"Payment processing"** (not Pending/free) and routes to a new **`PaidProgramPayment`** screen; **only paid can be Open**; paid → Open. Screen shows amount + simple web3-style **QR rotating every 30s** (`myanseed:pay:<id>:<amount>:<slot>`, expires/regenerates; "Complete payment within 30s"). Payment completes on **verified `POST /api/applications/:id/pay`**. **Scanning the 30s admin QR to transfer-to-admin is NOT backed by a verified backend rail** (no 30s admin-QR token validation; trainee→trainee transfer requires trainee recipient; paid payment targets system/admin via `/pay`). `npm test`, `npm run build`, `npm run format:check` pass; browser/camera/scan unverified. 
+
+- Wallet transfer hardening: transfer recipients can be entered by email, public ID, pasted public attendance QR, or **scanned with the camera** (`QrCamera`, rejects private login QR server-side). A **confirm-payment screen** shows recipient name, recipient ID, date/time, amount, and requires the sender's **account password**; the server verifies it with bcrypt before moving points. Transfer returns a `transactionId`. Added `POST /api/wallet/resolve-recipient`. Wallet UI reworked to reuse shared conventions (`.tabs`, `.detail-card`, `.profile-form`, `.table`, `.empty`, `.material-*`, `.button*`, `.qr-overlay`, `.profile-qr`, `.modal-*`, 8pt spacing, 44px targets, pill/16px radii); top section minimized to a compact sticky `.wallet-banner`; **Overview removed** (Transfer/Receive/History only); clipboard copy hardened. `npm test`, `npm run build`, `npm run format:check`, `node --check server*.js` pass; browser/camera verification unverified.
+
+- Program pricing + payments: admin can set **program type `free`/`paid`** and a **fee in points** during program creation and editing, and on a dedicated **Payment** screen. Added `PATCH /api/programs/:id/pricing`, `GET /api/admin/programs/:id/payments`, `GET /api/admin/wallet/summary`. Admin `/admin/programs` opens a program → **Payment** tab → `ProgramPayment` screen (**not on program cards**): set free/paid + fee + **track collected points + payments**. Program creation/edit form sends `programType`/`pricePoints`. Admin dashboard adds a **Paid points** stat. `response.json()` made defensive (`.catch(()=>({}))`) and `JSON.parse`-on-non-JSON hardened; routes verified to return JSON against real PostgreSQL. `npm test`, `npm run build`, `npm run format:check`, `node --check server.js`, `node --check server/wallet.js` pass; browser/live DB unverified.
 
 - Slice `0.0.99`: fixed the undefined People action-menu state that could blank the application during role screen rendering.
 

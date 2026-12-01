@@ -1,5 +1,23 @@
 # Decision log
 
+## 2026-12-01 — Bound temporary admin minting with a treasury
+
+- Decision: admin trainee minting draws from a database-backed `admin-mint` treasury seeded with `10,000,000` points.
+- Reason: temporary minting must have a finite source until the future node API is available.
+- Consequence: minting and treasury decrement occur in one transaction; requests above the remaining balance are rejected.
+
+## 2026-12-01 — Show the mint treasury in Admin Wallet
+
+- Decision: expose the temporary mint treasury and total minted points in a dedicated Admin Wallet navigation tab.
+- Reason: admins need to see the seeded source balance before restoring trainee points.
+- Consequence: the tab reads the existing wallet summary endpoint and can be replaced with the future funding API later.
+
+## 2026-12-01 — Keep wallet recipients compact and invoice names descriptive
+
+- Decision: recent recipients are a vertical scrollable list, Scan QR contracts while typing, and invoice downloads use the last four transaction-ID characters, ISO date, and recipient label.
+- Reason: preserve usable transfer controls on narrow screens while making downloaded invoices identifiable without opening them.
+- Consequence: the filename format is `invoice-last4transactionid-date-recipient.jpg`; the paid-program invoice uses `training-management-system` as its recipient label.
+
 ## 2026-11-27 — Group row actions and protect program deletion
 
 - Decision: hide account actions behind a three-dot menu; make program deletion an explicit confirmed action that is blocked when related records prevent safe deletion.
@@ -641,6 +659,12 @@
 - Reason: opening downward caused the menu to collide with the rounded list boundary.
 - Consequence: menu actions remain visible within the available card area.
 
+## 2026-11-29 — Gate paid training enrollment through wallet point payment
+
+- Decision: paid programs store `program_type` (`free` or `paid`) and `price_points` on programs; applications carry `paid_at` and `paid_points`; payment deducts wallet points and writes a `program_payment` transaction.
+- Reason: paid training should be paid in the trainee's own MyanSEED points, with the admin supplying the points via minting.
+- Consequence: payment is required before a paid program shows as payable; admin minting and trainee point transfers remain the supply path for the wallet.
+
 ## 2026-11-26 — Elevate assessment action menus
 
 - Decision: give the contextual menu and buttons an explicit stacking layer and visible colors.
@@ -761,4 +785,100 @@ Superseded by the separate-credential decision below in slice 0.0.82.
 - Decision: trainers may read published test titles, instructions, questions, choices, and submitted answers for programs assigned to them. Trainers may not manage assessments, access answer keys, score, or finalize results.
 - Reason: trainers need to see assessment content and already submitted answers for their teaching programs, while form administration and scoring remain restricted.
 - Consequence: assessment, question, and submission read endpoints verify trainer assignment; the trainer UI displays the content and answers read-only.
+
+## 2026-12-01 — Require password confirmation and invoice before paid training access
+
+- Decision: paid-program access uses an explicit Transfer screen, account-password confirmation, and Invoice screen. The paid application remains pending/locked until the payment transaction succeeds; the trainee then chooses Open training from the invoice.
+- Reason: make the transfer state distinct from confirmed payment and provide a durable confirmation step before opening paid content.
+- Consequence: `POST /api/applications/:id/pay` verifies the password in the same transaction that deducts points and returns an invoice number. Explore exposes the current points balance.
+
+## 2026-12-01 — Keep paid payment UI in the wallet module
+
+- Decision: reusable paid-program payment presentation and client payment helpers live under `src/wallet/`; Explore and My programs call the same component.
+- Reason: transfer, password confirmation, and invoice behavior must stay consistent wherever a paid training is opened.
+- Consequence: future wallet-backed payment entry points can reuse the component/API helper instead of duplicating the flow.
+
+## 2026-12-01 — Paid applications are not rejectable and use no payment QR
+
+- Decision: paid applications may be accepted but not rejected, and paid transfer confirmation does not use an admin QR.
+- Reason: paid training follows the payment gate, and the payment screen should collect the transfer confirmation/password without presenting an admin QR artifact.
+- Consequence: both the UI and API enforce the no-rejection rule; transfer continues directly to password confirmation and invoice.
+
+## 2026-12-01 — Paid program management uses cost, QR, and removal
+
+- Decision: paid cards show their point cost and paid application rows use only QR and Remove from program; the paid card keeps the normal Apply presentation.
+- Reason: paid access is governed by the payment flow rather than accept/reject review actions.
+- Consequence: removal is an explicit admin action through `DELETE /api/applications/:id`; payment remains Transfer → password → Invoice.
+
+## 2026-12-01 — Removing a paid participant does not refund payment
+
+- Decision: removing a paid participant removes access/application state but retains the payment with the admin; a later application is unpaid.
+- Reason: the requested removal outcome keeps the completed payment in the admin account while resetting participation/payment status for a new application.
+- Consequence: the delete application route removes application/enrollment rows only and returns `paymentRetained: true`.
+
+## 2026-12-01 — Use transaction metadata for paid invoices
+
+- Decision: invoice details use the wallet transaction's returned ID and creation timestamp, and the trainee can download a text invoice.
+- Reason: the invoice must identify the exact transfer, including date and time, without inventing a separate payment record.
+- Consequence: the payment insert returns `id` and `created_at`; the reusable wallet invoice renders and downloads those values.
+
+## 2026-12-01 — Paid fees transfer to the active admin wallet
+
+- Decision: paid training fees credit the first active admin account and record it as the transaction receiver.
+- Reason: the payment must actually transfer points to the admin, not only deduct the trainee balance.
+- Consequence: payment fails clearly if no active admin payment account exists; the debit, admin credit, application update, and transaction insert remain one transaction.
+
+## 2026-12-01 — Paid reapplication creates a new application before payment
+
+- Decision: Explore opens the application form when no current paid application exists; payment approves the resolved application and creates its offered enrollment in the transfer transaction.
+- Reason: an admin removal deletes the old application, so payment needs a newly submitted application to charge and grant access.
+- Consequence: a trainee can reapply from the paid card without a dead payment screen, and successful transfer unlocks training without admin review.
+
+## 2026-12-01 — Show program metadata on the image and export invoices as JPG
+
+- Decision: program status and price sit over the image corners, and the invoice downloads as a JPG card with transfer details.
+- Reason: keep the card action area focused while making availability and cost visible at the image level; provide a shareable invoice image.
+- Consequence: the reusable payment component renders the invoice details to a browser canvas before download.
+
+## 2026-12-01 — Use one wallet invoice model for transfer confirmation and history
+
+- Decision: wallet transfers use recent recipient suggestions, preset notes, and a shared JPG invoice shape containing transaction ID, date, time, receiver, amount, receiver ID, and note.
+- Reason: confirmation, completion, and historical re-downloads must describe the same recorded transfer without rebuilding different metadata in each screen.
+- Consequence: the transfer API returns `createdAt`, wallet history exposes the other party's public ID, and both the receipt and history invoke the same client invoice renderer.
+
+## 2026-12-01 — Keep note selection with transfer confirmation
+
+- Decision: note presets are selected alongside receiver/password confirmation, while invoice actions use plain `Download` labels.
+- Reason: the note belongs to the payment being authorized and the file type does not need to compete with the primary action label.
+- Consequence: the initial transfer form stays focused on recipient and amount, with the same invoice export behavior underneath.
+
+## 2026-12-01 — Use Apple-style wallet hierarchy
+
+- Decision: Wallet emphasizes balance, uses segmented section navigation, and presents transfer forms as rounded white cards on a soft neutral surface.
+- Reason: the wallet is a high-frequency utility screen and needs stronger hierarchy with less visual noise than the shared administrative cards.
+- Consequence: Wallet-specific styling overrides the shared controls without changing transfer, confirmation, history, or invoice behavior.
+
+## 2026-12-01 — Combine wallet payment confirmation content
+
+- Decision: recipient details and transfer authorization live in one confirmation card.
+- Reason: the payment decision, note, password, and final action should read as one uninterrupted confirmation step.
+- Consequence: the separate explanatory message panel is not rendered.
+
+## 2026-12-01 — Keep invoice actions visually secondary and primary
+
+- Decision: invoice download is a white secondary action, Done is the black primary action, and receipt metadata may wrap long IDs.
+- Reason: downloading is optional after payment; completing the receipt flow is the primary next step, and transaction IDs must remain readable on narrow screens.
+- Consequence: the invoice file uses the stable short name `wallet-invoice.jpg`.
+
+## 2026-12-01 — Store profile township with controlled location choices
+
+- Decision: profile location uses city and township selects, with township choices scoped to the selected city and persisted in `profiles.township`.
+- Reason: structured location data is more consistent than free text and the paired controls fit the requested profile UI.
+- Consequence: startup and database initialization apply the new column additively; existing profiles default to an empty township until edited.
+
+## 2026-12-01 — Keep database initializer connection ownership local
+
+- Decision: `scripts/init-db.mjs` uses its existing `client` for the township migration.
+- Reason: the initializer does not define a pool; using the same connected client keeps migrations valid in both existing and newly created databases.
+- Consequence: the previous `ReferenceError: pool is not defined` is removed.
 

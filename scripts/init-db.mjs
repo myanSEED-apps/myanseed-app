@@ -35,6 +35,9 @@ if (existing.rows[0].exists) {
   await client.query(
     `alter table profiles add column if not exists city text not null default ''`,
   );
+  await client.query(
+    `alter table profiles add column if not exists township text not null default ''`,
+  );
   await client.query(loginQrSchema);
   await client.query(walletSchema);
   await client.query(

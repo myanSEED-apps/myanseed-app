@@ -1,5 +1,29 @@
 # Architecture
 
+## Neon and Cloudflare boundary
+
+The linked PostgreSQL database is Neon project `wild-heart-30129316`, branch `production`. Cloudflare Hyperdrive `myanseed-neon-production` uses its direct endpoint and a least-privilege database role; `myanseed-app` has the `NEON` binding. `worker/index.js` adapts the Express API to the Worker runtime and serves the Vite build through the `ASSETS` binding configured in `wrangler.jsonc`. See [Neon/Cloudflare setup](../docs/neon-cloudflare.md) for remaining limits.
+
+## Cycle 01 Part 05 hybrid boundary
+
+PostgreSQL remains authoritative. A designated staff browser downloads only one assigned session roster into IndexedDB; attendance events carry event ID, program/session/participant/staff/device IDs, status, source, client time, and base revision. The foreground sync endpoint validates assignment and enrollment, applies idempotently, returns per-event acknowledgements, reports conflicts, and never caches authenticated API responses in the service worker. Session closure rejects a prepared session until the device has synchronized successfully. This is a one-device offline workflow, not database replication or multi-device live state.
+
+## Cycle 01 Part 04 learning model
+
+Assessments retain legacy `kind` values and add a `purpose` plus result-publication gate. Trainer ownership is checked through `program_trainers`; coordinators control publication, closure, and release of results. Completion criteria are normalized per program, while participant completion stores a criteria snapshot and coordinator decision separately from enrollment. Comparison scores use each submission's own maximum and only matched published pre/post submissions contribute to averages. Final-report and CSV routes remain backend-authorized.
+
+## Cycle 01 Part 03 delivery model
+
+Sessions retain the lifecycle `scheduled` → `confirmed` → `completed` (or `cancelled`) and use `Asia/Yangon` only for user-facing formatting; PostgreSQL stores `timestamptz`. Attendance has one current row per enrolled trainee/session plus append-only `attendance_events` with an event UUID, source, actor, timestamp, and status transition. Staff access is assignment-scoped through program/session relationships. Closing a session derives missing enrolled participants as absent; cancelled sessions never enter attendance rosters. The event shape is the future Part 05 synchronization boundary, but offline storage and replay are not implemented.
+
+## Cycle 01 Part 02 registration model
+
+Registration is normalized as `registration_forms` → `registration_form_versions` → `registration_questions` → `registration_question_options`. Each application submission gets an `application_registration_submissions` row bound to one published version; answer rows retain question wording/type snapshots and are never overwritten by later versions. The legacy application row and `reason_for_joining` remain the compatibility boundary. Browser registration is served at `/programs/:programId/register`; backend validation and duplicate/date checks are authoritative. Live migration and browser verification are **unverified**.
+
+## Cycle 01 verified additions
+
+The implemented role boundary now includes `staff` alongside admin, trainer, and trainee. Existing-database startup and `npm run db:init` apply additive enum/table migrations for staff and program/session assignments. `server/features.js` owns the pilot financial freeze; `server/permissions.js` contains reusable role/assignment predicates for future route extraction. Staff account and assignment routes are in `server.js`, and staff session/attendance APIs require assignment checks. Browser and live PostgreSQL authorization verification are **unverified**.
+
 ## Implemented architecture
 
 The repository now contains a Vite React frontend in JavaScript JSX at `src/main.jsx` and `src/styles.css`, an Express API in `server.js`, a PostgreSQL schema in `db/schema.sql`, and a database initializer in `scripts/init-db.mjs`. The frontend reads programs/applications from the API when available and falls back to browser demo data. Authentication, sessions, file service, and full role authorization are not implemented.

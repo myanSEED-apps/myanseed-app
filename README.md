@@ -2,23 +2,24 @@
 
 myanSEED is a small, role-based training operations system for coordinating the full training cycle: published programs, applications, sessions, attendance, resources, assessments, feedback, and trainee wallet operations.
 
-The repository is a working local prototype. It is designed for an office-hosted deployment where one computer runs the web application, API, and PostgreSQL database, and users connect through the local network.
+The repository is a working pilot candidate. It supports cloud-first online operation plus a one-device-per-session offline attendance queue. It is not production-ready until the environment and device checks in [`docs/cycle-01/pilot-checklist.md`](docs/cycle-01/pilot-checklist.md) pass.
 
-> Current implementation slice: `0.0.146`
+> Current implementation slice: `0.0.152`
 >
 > The implementation record is maintained in [`context/current-state.md`](context/current-state.md). Planning documents are intentionally separate from verified behavior.
 
 ## Product model
 
-The system has three account roles:
+The system has four account roles:
 
 | Role | Primary responsibilities |
 | --- | --- |
 | Admin / Coordinator | Create programs, manage applications and trainers, coordinate sessions, manage resources and assessments, review attendance, manage payment records, and administer accounts. |
 | Trainer | Work with assigned programs and sessions, upload materials, and participate in delivery workflows. |
+| Staff | Work only in assigned programs and sessions, view minimum participant information, and record attendance. |
 | Trainee | Discover programs, apply, accept training access, attend sessions, view materials, complete assessments, submit feedback, and use points. |
 
-The admin sidebar groups program-scoped work under **Programs**. Its expandable sub-navigation contains Applications, Sessions, Trainers, Resources, Assessments, Attendance, and Payment.
+The admin sidebar groups program-scoped work under **Programs**. Its expandable sub-navigation contains Applications, Sessions, Trainers, Resources, Assessments, and Attendance. Payment is hidden while the Cycle 01 server feature freeze is active.
 
 ## Architecture
 
@@ -42,9 +43,16 @@ Browser
 - `server/qr-login.js` — private QR login credential routes and migration.
 - `db/schema.sql` — fresh-database schema.
 - `scripts/init-db.mjs` — idempotent database setup, compatibility migrations, and local admin bootstrap.
+- `server/learning.js` — learning migrations and assessment/report helpers.
+- `src/offline-attendance.js` — IndexedDB session/event queue for designated staff devices.
+- `public/sw.js`, `public/manifest.webmanifest` — versioned PWA shell caching; authenticated APIs are not cached.
 - `uploads/` — local file storage for development and the intended office-hosted prototype.
 
 The browser never receives database credentials. Protected requests are authorized by the API using an HttpOnly `myanseed_session` cookie, account status, role, record ownership, or trainer assignment.
+
+Cycle 01 freezes wallet, points, and payment operations behind server-owned feature flags. See [`docs/cycle-01/deferred-backlog.md`](docs/cycle-01/deferred-backlog.md).
+
+Cycle 01 Part 02 adds versioned program registration forms, custom application answers, coordinator review, enrollment confirmation, and participant exports.
 
 ## Technology
 
@@ -83,11 +91,14 @@ Copy the example environment file and adjust it for the local machine:
 cp .env.example .env
 ```
 
-Available development variables:
+Available variables:
 
 ```env
 DATABASE_URL=postgresql://localhost/myanseed
 PORT=3001
+NODE_ENV=development
+UPLOADS_DIR=./uploads
+SESSION_COOKIE_SECURE=false
 ADMIN_EMAIL=admin@myanseed.local
 ADMIN_PASSWORD=admin1234
 ```
@@ -124,6 +135,8 @@ For a production-like local run:
 npm run build
 npm run server
 ```
+
+Production uses `npm run build`, `npm run db:migrate`, and `npm start`. See [`docs/cycle-01/deployment-guide.md`](docs/cycle-01/deployment-guide.md) and the un-deployed [`render.yaml`](render.yaml).
 
 The Express server serves the built `dist/` directory when it exists.
 
@@ -205,7 +218,7 @@ git diff --check
 
 ## Testing and verification status
 
-The automated Node test suite and production build are currently passing. Camera tests are available separately. Browser-level role journeys, live office-Wi-Fi access, phone QR scanning, live database funding, file transfer behavior, backup/restore, and Web3 funding are not fully verified in this environment.
+The automated Node test suite, camera tests, production build, formatting, and syntax checks are run for each implementation slice. Browser-level role journeys, cloud deployment, live PostgreSQL migration, phone QR scanning, offline interruption/restart, file durability, backup/restore, and physical-device testing are not fully verified in this environment.
 
 Do not treat screenshots, planning documents, or the draft manual as proof that an unverified workflow is production-ready. For the evidence-backed implementation record, see:
 

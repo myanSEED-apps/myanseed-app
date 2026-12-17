@@ -5,7 +5,12 @@ export default function AttendanceScanner(props) {
   return <SessionScanner key={props.sessionId} {...props} />;
 }
 
-function SessionScanner({ sessionId, close }) {
+function SessionScanner({
+  sessionId,
+  close,
+  endpoint = "/api/sessions",
+  offlineSubmit,
+}) {
   const [manual, setManual] = useState("");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -40,20 +45,30 @@ function SessionScanner({ sessionId, close }) {
     busy.current = true;
     setSubmitting(true);
     setMessage("Recording…");
+    if (!navigator.onLine && offlineSubmit) {
+      try {
+        await offlineSubmit(code.replace(/^myanseed:trainee:/, ""));
+        setMessage("Saved on this device");
+        busy.current = false;
+        setSubmitting(false);
+      } catch (error) {
+        setMessage(error.message || "Could not save attendance locally");
+        busy.current = false;
+        setSubmitting(false);
+      }
+      return;
+    }
     const controller = new AbortController();
     request.current = controller;
     try {
-      const response = await fetch(
-        `/api/sessions/${sessionId}/attendance/scan`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            traineeId: code.replace(/^myanseed:trainee:/, ""),
-          }),
-          signal: controller.signal,
-        },
-      );
+      const response = await fetch(`${endpoint}/${sessionId}/attendance/scan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          traineeId: code.replace(/^myanseed:trainee:/, ""),
+        }),
+        signal: controller.signal,
+      });
       const body = await response.json().catch(() => {
         throw new Error("Attendance service is unavailable. Please try again.");
       });

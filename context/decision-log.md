@@ -1,5 +1,53 @@
 # Decision log
 
+## 2026-12-17 — Use direct Neon PostgreSQL through Cloudflare Hyperdrive when Worker backend exists
+
+- Decision: keep the existing `pg` driver and use Cloudflare Hyperdrive with Neon’s direct (unpooled) connection for a future Worker backend.
+- Reason: the app already uses `pg`; Neon and Cloudflare guidance recommends this pairing, and Hyperdrive owns connection pooling at the Worker boundary.
+- Consequence: the database, schema, Hyperdrive resource, and `NEON` binding are provisioned. The repo still needs Worker code that consumes the binding, a separate migration process, and initial administrator credentials. Do not connect a Worker using the Neon pooled URL. See [Neon/Cloudflare setup](../docs/neon-cloudflare.md).
+
+## 2026-12-16 — Use cloud-authoritative, one-device offline attendance
+
+- Decision: keep PostgreSQL authoritative and store only explicitly downloaded session rosters plus event queues in IndexedDB on one designated staff device.
+- Reason: the venue needs resilient attendance without independent writable databases or bidirectional replication.
+- Consequence: foreground Sync is the supported recovery path; pending/conflicted events remain recoverable locally and a session cannot be finalized after a prepared device has unsynchronized records.
+
+## 2026-12-16 — Separate assessment publication from grading
+
+- Decision: an assessment can be published/open, closed, graded, and have results published as separate controls.
+- Reason: trainees must not see answers or scores before coordinator review, while trainers need to prepare and grade assigned work.
+- Consequence: legacy records are preserved and migrated as already published-result records; new assessments default to draft and unreleased results.
+
+## 2026-12-16 — Store completion criteria and decisions independently
+
+- Decision: program criteria are configurable rows and participant completion decisions are stored separately from enrollment status.
+- Reason: completion policy varies by program and coordinator overrides must remain auditable without changing enrollment history.
+- Consequence: eligibility is recalculated from completed non-cancelled sessions and published assessment evidence; coordinators record reasons for completion or incompletion.
+
+## 2026-12-16 — Keep attendance current state plus append-only events
+
+- Decision: retain a unique current attendance row per trainee/session and append each status transition to `attendance_events` with a client-compatible event UUID.
+- Reason: field operations need idempotent scans and corrections now, while Part 05 needs a stable replay boundary without rewriting attendance business rules.
+- Consequence: duplicate present scans return the existing check-in; coordinator corrections retain the original check-in timestamp and are auditable. Offline queueing remains deferred.
+
+## 2026-12-16 — Bind application answers to immutable registration submissions
+
+- Decision: every custom registration submission stores its exact form version, revision number, question identity, wording/type snapshot, and JSON answer value.
+- Reason: editing a program's registration must not change the meaning or readability of historical answers.
+- Consequence: published versions are closed rather than edited; new edits occur in a cloned draft version. Legacy `reason_for_joining` remains on `applications`.
+
+## 2026-12-16 — Freeze financial features behind server flags
+
+- Decision: keep `FEATURE_WALLET`, `FEATURE_PAYMENTS`, and `FEATURE_POINTS` false in a server-owned module and reject new paid pricing while preserving historical financial records.
+- Reason: the pilot needs free training operations without deleting or rewriting obligations from the existing wallet/payment model.
+- Consequence: financial routes and navigation are unavailable until an explicit later release re-enables and re-tests them.
+
+## 2026-12-16 — Add staff as an assignment-scoped operational role
+
+- Decision: add `staff` as a separate account role with additive `program_staff` and `session_staff` relationships; staff can record attendance only for assigned operational scope.
+- Reason: shared responsibility requires attendance operations without trainer admissions authority or coordinator-wide access.
+- Consequence: existing accounts and relationships remain intact; staff UI and full session-assignment administration remain partly incomplete and are recorded as unverified where not browser-tested.
+
 ## 2026-12-01 — Bound temporary admin minting with a treasury
 
 - Decision: admin trainee minting draws from a database-backed `admin-mint` treasury seeded with `10,000,000` points.
@@ -935,4 +983,22 @@ Superseded by the separate-credential decision below in slice 0.0.82.
 - Decision: the repository README documents current runtime behavior and setup while linking to context files for evidence, decisions, and planned scope.
 - Reason: contributors need one practical entry point without collapsing verified implementation facts into planning documents.
 - Consequence: the README explicitly labels browser, live database, office-network, and future Web3 checks that remain unverified.
+
+## 2026-12-17 — Remove trainee wallet UI
+
+- Decision: Wallet is not shown or rendered for trainee accounts; existing admin Payment and backend wallet routes remain unchanged.
+- Reason: the requested product boundary removes trainee wallet access without removing administrative payment infrastructure.
+- Consequence: a trainee cannot reach Wallet through the shell, including when the wallet feature flag is enabled; direct `/trainee/wallet` has no wallet component.
+
+## 2026-12-17 — Use a three-position program stage lever
+
+- Decision: the admin program editor presents Archived, Draft, and Published as one ordered control.
+- Reason: the requested stage model is easier to scan and prevents status changes from appearing as separate program records.
+- Consequence: program records are deduplicated by ID on refresh, and direct moves between these stages are accepted while operational ongoing/completed transitions remain supported.
+
+## 2026-12-17 — Guard program creation against repeated submits
+
+- Decision: disable the program save action immediately after submission until the request completes.
+- Reason: production contained two identical program rows created 1.28 seconds apart, consistent with repeated form submission.
+- Consequence: the UI reports `Saving…` and prevents a second create/update request.
 

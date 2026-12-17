@@ -999,6 +999,79 @@ dialog input {
   font-size: 12px;
 }
 
+.staff-filter-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 0;
+}
+.staff-filter-row button {
+  border: 1px solid #d9d9d7;
+  background: #fff;
+  border-radius: 999px;
+  padding: 8px 14px;
+  white-space: nowrap;
+}
+.staff-filter-row button.active,
+.staff-filter-row button:focus-visible {
+  background: #111;
+  color: #fff;
+}
+.print-sheet {
+  background: #fff;
+  color: #111;
+}
+.print-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.print-sheet th,
+.print-sheet td {
+  border: 1px solid #999;
+  padding: 7px;
+  text-align: left;
+}
+.print-sheet .signature-space {
+  height: 34px;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+  body {
+    background: #fff;
+  }
+  .app-sidebar,
+  .topbar,
+  .screen-actions,
+  button,
+  .button,
+  input,
+  select,
+  .toast {
+    display: none !important;
+  }
+  .app-main,
+  .app-content,
+  .print-sheet {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .print-sheet {
+    page-break-after: always;
+  }
+  .print-sheet:last-child {
+    page-break-after: auto;
+  }
+  tr {
+    break-inside: avoid;
+  }
+}
+
 /* Apple-inspired layout tokens: all primary spacing follows the 8pt grid. */
 :root {
   --space-1: 8px;
@@ -2789,4 +2862,34 @@ button,
 }
 .program-card-image .program-card-price {
   right: 14px;
+}
+.program-status-lever {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.program-status-lever legend {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.program-status-lever [role="radiogroup"] {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line, #d8d8d8);
+  border-radius: 999px;
+  background: #f4f4f4;
+}
+.program-status-lever button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #555;
+  cursor: pointer;
+}
+.program-status-lever button.active {
+  background: #111;
+  color: #fff;
 }

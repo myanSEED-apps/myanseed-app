@@ -4,10 +4,15 @@ import { parse } from "pg-connection-string";
 import bcrypt from "bcryptjs";
 import { loginQrSchema } from "../server/qr-login.js";
 import { walletSchema } from "../server/wallet.js";
+import { registrationSchema } from "../server/registration.js";
+import { attendanceSchema } from "../server/attendance.js";
+import { learningSchema } from "../server/learning.js";
 
 const { Client } = pg;
 const connectionString =
   process.env.DATABASE_URL || "postgresql://localhost/myanseed";
+if (process.env.NODE_ENV === "production" && !process.env.DATABASE_URL)
+  throw new Error("DATABASE_URL is required in production");
 const connection = parse(connectionString);
 const databaseName = connection.database || "myanseed";
 if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(databaseName))
@@ -33,6 +38,15 @@ const existing = await client.query(
 );
 if (existing.rows[0].exists) {
   await client.query(
+    `do $$ begin alter type account_role add value if not exists 'staff'; exception when duplicate_object then null; end $$`,
+  );
+  await client.query(
+    `do $$ begin alter type program_status add value if not exists 'ongoing'; exception when duplicate_object then null; end $$`,
+  );
+  await client.query(
+    `do $$ begin alter type program_status add value if not exists 'completed'; exception when duplicate_object then null; end $$`,
+  );
+  await client.query(
     `alter table profiles add column if not exists city text not null default ''`,
   );
   await client.query(
@@ -40,6 +54,9 @@ if (existing.rows[0].exists) {
   );
   await client.query(loginQrSchema);
   await client.query(walletSchema);
+  await client.query(registrationSchema);
+  await client.query(attendanceSchema);
+  await client.query(learningSchema);
   await client.query(
     `alter table accounts add column if not exists public_id text`,
   );
@@ -57,6 +74,12 @@ if (existing.rows[0].exists) {
   );
   await client.query(
     `create table if not exists program_trainers (program_id uuid references programs(id) on delete cascade, trainer_id uuid references accounts(id) on delete cascade, primary key (program_id, trainer_id))`,
+  );
+  await client.query(
+    `create table if not exists program_staff (program_id uuid references programs(id) on delete cascade, staff_id uuid references accounts(id) on delete cascade, assigned_by uuid references accounts(id), assigned_at timestamptz not null default now(), primary key (program_id, staff_id))`,
+  );
+  await client.query(
+    `create table if not exists session_staff (session_id uuid references sessions(id) on delete cascade, staff_id uuid references accounts(id), assigned_by uuid references accounts(id), assigned_at timestamptz not null default now(), primary key (session_id, staff_id))`,
   );
   await client.query(
     `create table if not exists assessment_submissions (id uuid primary key default gen_random_uuid(), assessment_id uuid not null references assessments(id) on delete cascade, trainee_id uuid not null references accounts(id) on delete cascade, responses jsonb not null, submitted_at timestamptz not null default now(), unique (assessment_id, trainee_id))`,
@@ -115,6 +138,16 @@ if (existing.rows[0].exists) {
   );
 }
 await client.query(walletSchema);
+await client.query(registrationSchema);
+await client.query(attendanceSchema);
+await client.query(learningSchema);
+if (
+  process.env.NODE_ENV === "production" &&
+  (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD)
+)
+  throw new Error(
+    "ADMIN_EMAIL and ADMIN_PASSWORD are required for first production setup",
+  );
 const adminEmail = process.env.ADMIN_EMAIL || "admin@myanseed.local";
 const adminPassword = process.env.ADMIN_PASSWORD || "admin1234";
 const adminHash = await bcrypt.hash(adminPassword, 10);

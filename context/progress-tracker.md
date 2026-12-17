@@ -1,5 +1,35 @@
 # Progress tracker
 
+
+## Neon production database — 2026-12-17
+
+- Linked the local checkout to Neon `wild-heart-30129316` / `production`, pulled ignored local environment values, and applied the existing PostgreSQL schemas to the previously empty database without seeds or an administrator. Direct connection and app health endpoint succeeded; production frontend build passed. Cloudflare Hyperdrive, first admin bootstrap, and S3 upload integration remain unverified/incomplete. See [Neon/Cloudflare setup](../docs/neon-cloudflare.md) and [current state](current-state.md#neon-production-database-setup--2026-12-17).
+- Authenticated Wrangler, preserved existing Hyperdrive `main`, created a least-privilege direct Neon connection in Hyperdrive `myanseed-neon-production`, and attached it as the `NEON` binding to `myanseed-app`. Direct role connectivity and remote Worker binding metadata were verified. App code running through the Worker remains unverified because this repo has no Worker entrypoint. Details and limits are in [Neon/Cloudflare setup](../docs/neon-cloudflare.md).
+
+## Completed documentation — 2026-12-17
+
+Filled the root [MVP PRD](../MVP-PRD-Template.html) from the supplied blank template, preserving the blank and existing project content. Added an [orientation guide](../docs/mvp-prd.md) and [source/verification audit](../docs/mvp-prd-evidence.md). Eight modules include goals, tasks, responsible users, Assumed past tools, system tools, decisions, handoffs and exceptions. This is documentation completion, not pilot acceptance or a new implementation slice.
+
+## Cycle 01 Part 05
+
+- Slice `0.0.152`: added production runtime configuration, Render deployment template, PWA shell caching, IndexedDB offline attendance, one-device session preparation, batch synchronization, conflict/retry handling, staff connection states, operational manuals, deployment guide, pilot checklist, and known limitations. Verification remains environment-limited as recorded in [current state](current-state.md).
+
+## Cycle 01 Part 04
+
+- Slice `0.0.151`: added assessment ownership and publication controls, required/automatic grading behavior, pre/post comparison, configurable participant completion, trainee results, final reporting, CSV exports, and additive learning migrations. Full automated verification and live database status are recorded in [current state](current-state.md).
+
+## Cycle 01 Part 03
+
+- Slice `0.0.150`: implemented assignment-scoped session delivery and attendance APIs, event history/correction metadata, enrolled-only roster integrity, staff attendance workspace, session lifecycle controls, print-friendly styling, and Part 05 offline-sync boundary. Verification and live database execution are recorded in [current state](current-state.md).
+
+## Cycle 01 Part 02
+
+- Slice `0.0.149`: added versioned customizable registration forms, seven field types, question/options management, accessible move controls plus drag/drop, published registration route, transactional answer validation and revision history, application answer review/export, enrollment confirmation, participant roster/export, and participant attendance QR display. Target package version is `0.1.0-alpha.2`. `npm test`, `npm run test:camera`, `npm run build`, `npm run format:check`, Node syntax checks, and `git diff --check` pass. PostgreSQL migration execution and browser acceptance simulation remain **unverified**.
+
+## Cycle 01 foundation
+
+- Slice `0.0.148`: implemented the first pilot foundation for `0.1.0-alpha.1`: four-role schema and migration support, staff account/assignment APIs, assignment-scoped staff session/attendance APIs, coordinator-only application decisions, protected program lifecycle transitions, server-disabled wallet/payment/points flags, disabled financial navigation, staff navigation, and Cycle 01 documentation. `npm test`, `npm run build`, `npm run format:check`, `node --check server.js`, `node --check scripts/init-db.mjs`, and `git diff --check` pass. Live PostgreSQL upgrade/fresh setup and browser workflows remain **unverified**.
+
 ## Completed
 
 - Slice `0.0.137`: replaced unlimited admin trainee minting with an atomic temporary `admin-mint` treasury seeded at `10,000,000` points; each successful mint decrements it and the API reports the remaining balance. `npm run format:check`, `npm run build`, and `npm test` passed; live database migration/mint verification remains unverified.
@@ -306,3 +336,7 @@ Remaining setup and policy choices are tracked in [Goals, tasks, and tools](../d
 - Slice `0.0.145`: make the Programs sidebar sub-navigation collapsible while preserving the selected sub-tab. Automated tests, build, formatting, and diff checks pass; browser verification remains **unverified**.
 - Slice `0.0.146`: add a program-creation card above Applications and a trainer-creation card above Trainers, with the trainer card connected to the existing account creation endpoint. Automated tests, build, formatting, and diff checks pass; browser/API interaction verification remains **unverified**.
 - Slice `0.0.147`: add an architecture-focused repository README covering setup, runtime boundaries, workflows, security posture, commands, and verification limits. No runtime behavior changed; automated tests, build, formatting, server syntax, and diff checks pass.
+- Slice `0.0.153`: removed the trainee Wallet destination and frontend rendering while preserving admin Payment and server wallet APIs. Build and tests are recorded with this change.
+- Slice `0.0.154`: deduplicated refreshed program records and replaced the status select with an Archived/Draft/Published lever; direct stage transitions are accepted by the API.
+- Deployment: attached the Vite build to the Cloudflare Worker `myanseed-app`; root HTML, static assets, and API health verified at the production URL.
+- Production cleanup: removed the empty duplicate `Test Training` Draft row and guarded the program save form against repeated submissions.

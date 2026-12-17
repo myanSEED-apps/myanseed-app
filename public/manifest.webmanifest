@@ -1,0 +1,9 @@
+{
+  "name": "myanSEED Training Management System",
+  "short_name": "myanSEED Training",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f7f5",
+  "theme_color": "#111111",
+  "icons": [{ "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

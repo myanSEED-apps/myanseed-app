@@ -1,13 +1,15 @@
 {
   "name": "myanseed-training-operations",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.5",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "dev:https": "node scripts/https-dev.mjs",
-    "server": "node server.js",
+    "server": "node server/start.js",
     "db:init": "node scripts/init-db.mjs",
+    "db:migrate": "node scripts/init-db.mjs",
+    "start": "node server/start.js",
     "build": "vite build",
     "preview": "vite preview",
     "format": "prettier --write \"src/**/*.{js,jsx,css}\" server.js \"server/**/*.js\" \"scripts/**/*.mjs\" \"test/**/*.js\" \"ui-tests/**/*.jsx\" vite.config.js index.html",
@@ -20,6 +22,7 @@
   "license": "MIT",
   "description": "myanSEED local training operations app",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1192.0",
     "@vitejs/plugin-react": "^6.3.0",
     "bcryptjs": "^3.0.3",
     "express": "^5.3.0",
@@ -37,6 +40,7 @@
     "@testing-library/react": "^16.3.3",
     "jsdom": "^29.1.1",
     "prettier": "^3.10.1",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "wrangler": "^4.175.0"
   }
 }

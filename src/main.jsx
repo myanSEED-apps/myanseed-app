@@ -22,8 +22,19 @@ import QRCode from "qrcode";
 import QrLogin from "./QrLogin.jsx";
 import AttendanceScanner from "./AttendanceScanner.jsx";
 import ProfileQrs from "./ProfileQrs.jsx";
-import Wallet from "./Wallet.jsx";
 import ReusablePaidProgramPayment from "./wallet/PaidProgramPayment.jsx";
+import {
+  cacheOfflineSession,
+  clearExpiredOfflineData,
+  getDeviceId,
+  getOfflineSession,
+  listOfflineSessions,
+  listPendingAttendanceEvents,
+  makeAttendanceEvent,
+  markAttendanceEvent,
+  pendingAttendanceCount,
+  queueAttendanceEvent,
+} from "./offline-attendance.js";
 
 const initial = {
   programs: [
@@ -92,6 +103,7 @@ const initial = {
 const roles = {
   admin: "Admin / Coordinator",
   trainer: "Trainer",
+  staff: "Staff",
   trainee: "Trainee",
 };
 const nav = {
@@ -107,15 +119,23 @@ const nav = {
     ["trainer-assessments", "Assessments", ClipboardList],
     ["profile", "Profile", UserRound],
   ],
+  staff: [
+    ["staff-today", "Today", CalendarDays],
+    ["staff-attendance", "Attendance", CheckCircle2],
+    ["staff-missing", "Missing", Users],
+    ["staff-participants", "Participants", Users],
+    ["staff-sync", "Sync", CheckCircle2],
+  ],
   trainee: [
     ["browse", "Explore", BookOpen],
     ["my-programs", "My programs", BookOpen],
     ["profile", "Profile", UserRound],
-    ["wallet", "Wallet", WalletIcon],
   ],
 };
 const adminProgramNav = [
   ["admin-applications", "Applications", ClipboardList],
+  ["admin-registration", "Registration", ClipboardList],
+  ["admin-participants", "Participants", Users],
   ["admin-sessions", "Sessions", CalendarDays],
   ["admin-trainers", "Trainers", Users],
   ["admin-resources", "Resources", FileText],
@@ -139,7 +159,47 @@ function App() {
   const [data, setData] = useState(getData);
   const [notice, setNotice] = useState("");
   const [apiOnline, setApiOnline] = useState(false);
+  const [connectionState, setConnectionState] = useState("offline");
+  const [pendingSync, setPendingSync] = useState(0);
   const [resetRequestCount, setResetRequestCount] = useState(0);
+  const [features, setFeatures] = useState({
+    FEATURE_WALLET: false,
+    FEATURE_PAYMENTS: false,
+    FEATURE_POINTS: false,
+  });
+  const registrationProgramId =
+    route.match(/^\/programs\/([^/]+)\/register$/)?.[1] || null;
+  useEffect(() => {
+    const refreshConnection = async () => {
+      const pending = await pendingAttendanceCount().catch(() => 0);
+      setPendingSync(pending);
+      if (!navigator.onLine)
+        return setConnectionState(pending ? "offline-ready" : "offline");
+      try {
+        const response = await fetch("/api/health", { cache: "no-store" });
+        setConnectionState(
+          response.ok ? "online" : pending ? "offline-ready" : "offline",
+        );
+      } catch {
+        setConnectionState(pending ? "offline-ready" : "offline");
+      }
+    };
+    refreshConnection();
+    window.addEventListener("online", refreshConnection);
+    window.addEventListener("offline", refreshConnection);
+    const timer = window.setInterval(refreshConnection, 5000);
+    return () => {
+      window.removeEventListener("online", refreshConnection);
+      window.removeEventListener("offline", refreshConnection);
+      window.clearInterval(timer);
+    };
+  }, []);
+  useEffect(() => {
+    fetch("/api/config/features")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((value) => value && setFeatures(value))
+      .catch(() => {});
+  }, []);
   useEffect(() => {
     const onPop = () => setRoute(window.location.pathname);
     window.addEventListener("popstate", onPop);
@@ -177,11 +237,15 @@ function App() {
         setAccount(current);
         setRole(current.role);
         setPage(
-          current.role === "trainee"
-            ? "browse"
-            : current.role === "trainer"
-              ? "sessions"
-              : "admin-applications",
+          current.role === "trainee" && registrationProgramId
+            ? "registration"
+            : current.role === "trainee"
+              ? "browse"
+              : current.role === "trainer"
+                ? "sessions"
+                : current.role === "staff"
+                  ? "staff-today"
+                  : "admin-applications",
         );
       })
       .catch(() => setApiOnline(false));
@@ -215,13 +279,22 @@ function App() {
         if (!active) return;
         setData((current) => ({
           ...current,
-          programs: programs.filter(Boolean).map((p) => ({
-            ...p,
-            meta: p.seat_limit ? p.seat_limit + " seats" : "No limit",
-            status:
-              String(p.status || "draft")[0].toUpperCase() +
-              String(p.status || "draft").slice(1),
-          })),
+          programs: Array.from(
+            new Map(
+              programs
+                .filter((p) => p && p.id)
+                .map((p) => [
+                  p.id,
+                  {
+                    ...p,
+                    meta: p.seat_limit ? p.seat_limit + " seats" : "No limit",
+                    status:
+                      String(p.status || "draft")[0].toUpperCase() +
+                      String(p.status || "draft").slice(1),
+                  },
+                ]),
+            ).values(),
+          ),
           applications: applications.filter(Boolean).map((a) => ({
             ...a,
             status:
@@ -251,7 +324,9 @@ function App() {
     setData(next);
     localStorage.setItem("myanseed-demo-data", JSON.stringify(next));
   };
-  const links = nav[role];
+  // Wallet is not a trainee destination. Financial APIs remain available only
+  // to the server/admin flows that use them.
+  const links = nav[role].filter(([id]) => id !== "wallet");
   const current =
     links.find((x) => x[0] === page) ||
     (role === "admin" && adminProgramNav.find((x) => x[0] === page)) ||
@@ -307,11 +382,15 @@ function App() {
           setAccount(current);
           setRole(current.role);
           setPage(
-            current.role === "trainee"
-              ? "browse"
-              : current.role === "trainer"
-                ? "sessions"
-                : "admin-applications",
+            current.role === "trainee" && registrationProgramId
+              ? "registration"
+              : current.role === "trainee"
+                ? "browse"
+                : current.role === "trainer"
+                  ? "sessions"
+                  : current.role === "staff"
+                    ? "staff-today"
+                    : "admin-applications",
           );
           setApiOnline(true);
         }}
@@ -361,25 +440,36 @@ function App() {
               </button>
               {id === "admin-program" && programNavOpen && (
                 <div className="admin-program-subnav">
-                  {adminProgramNav.map(([subId, subLabel, SubIcon]) => (
-                    <button
-                      className={page === subId ? "active" : ""}
-                      key={subId}
-                      onClick={() => go(subId)}
-                    >
-                      <span className="nav-icon-wrap">
-                        <SubIcon size={17} />
-                      </span>
-                      {subLabel}
-                    </button>
-                  ))}
+                  {adminProgramNav
+                    .filter(
+                      ([subId]) =>
+                        features.FEATURE_PAYMENTS ||
+                        subId !== "admin-wallet-payment",
+                    )
+                    .map(([subId, subLabel, SubIcon]) => (
+                      <button
+                        className={page === subId ? "active" : ""}
+                        key={subId}
+                        onClick={() => go(subId)}
+                      >
+                        <span className="nav-icon-wrap">
+                          <SubIcon size={17} />
+                        </span>
+                        {subLabel}
+                      </button>
+                    ))}
                 </div>
               )}
             </React.Fragment>
           ))}
         </nav>
         <div className="side-foot">
-          ● {apiOnline ? "Database on" : "Offline"}
+          ●{" "}
+          {connectionState === "online"
+            ? "Online"
+            : connectionState === "offline-ready"
+              ? `Offline ready · ${pendingSync} pending`
+              : "Offline"}
           <button
             onClick={async () => {
               await fetch("/api/auth/logout", { method: "POST" });
@@ -388,7 +478,7 @@ function App() {
           >
             Sign out
           </button>
-          <small className="slice-version">Slice 0.0.143</small>
+          <small className="slice-version">Slice 0.0.154</small>
         </div>
       </aside>
       {open && (
@@ -415,8 +505,18 @@ function App() {
         </header>
         <div className="content">
           <div className="demo-note">
-            <b>{apiOnline ? "Database on" : "Offline"}</b>{" "}
-            {apiOnline ? "PostgreSQL" : "Sign in to connect"}
+            <b>
+              {connectionState === "online"
+                ? "Online"
+                : connectionState === "offline-ready"
+                  ? "Offline ready"
+                  : "Offline"}
+            </b>{" "}
+            {pendingSync
+              ? `${pendingSync} attendance pending`
+              : connectionState === "online"
+                ? "Connected"
+                : "Download an assigned session to work offline"}
           </div>
           {notice && (
             <div className="toast">
@@ -434,6 +534,9 @@ function App() {
               openProgram={openProgram}
             />
           )}
+          {page === "registration" && registrationProgramId && (
+            <RegistrationExperience programId={registrationProgramId} />
+          )}
           {page === "programs" && (
             <Programs
               data={data}
@@ -449,6 +552,24 @@ function App() {
               notice={setNotice}
               section="applications"
               title="Applications"
+            />
+          )}
+          {page === "admin-registration" && (
+            <AdminProgramSection
+              data={data}
+              set={set}
+              notice={setNotice}
+              section="registration"
+              title="Registration"
+            />
+          )}
+          {page === "admin-participants" && (
+            <AdminProgramSection
+              data={data}
+              set={set}
+              notice={setNotice}
+              section="participants"
+              title="Participants"
             />
           )}
           {page === "admin-sessions" && (
@@ -475,6 +596,9 @@ function App() {
             ) : (
               <Sessions data={data} notice={setNotice} />
             ))}
+          {role === "staff" && page.startsWith("staff-") && (
+            <StaffWorkspace screen={page.replace("staff-", "")} />
+          )}
           {page === "admin-trainees" && (
             <People role="trainee" notice={setNotice} />
           )}
@@ -558,7 +682,6 @@ function App() {
             />
           )}
           {page === "profile" && <Profile account={account} role={role} />}
-          {page === "wallet" && <Wallet account={account} notice={setNotice} />}
         </div>
       </main>
     </div>
@@ -992,6 +1115,7 @@ function Programs({ data, set, notice, section = null, title = "Programs" }) {
   const [editing, setEditing] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [cover, setCover] = useState(null);
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -1012,13 +1136,17 @@ function Programs({ data, set, notice, section = null, title = "Programs" }) {
   };
   const save = async (e) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     const programType = form.programType === "paid" ? "paid" : "free";
     const pricePoints =
       programType === "paid"
         ? Math.max(0, Math.floor(Number(form.pricePoints) || 0))
         : 0;
-    if (programType === "paid" && pricePoints <= 0)
+    if (programType === "paid" && pricePoints <= 0) {
+      setSaving(false);
       return notice("Paid programs need a points price greater than zero");
+    }
     const payload = { ...form, programType, pricePoints };
     const response = await fetch(
       editing.id ? `/api/programs/${editing.id}` : "/api/programs",
@@ -1029,7 +1157,10 @@ function Programs({ data, set, notice, section = null, title = "Programs" }) {
       },
     );
     const body = await response.json();
-    if (!response.ok) return notice(body.error || "Could not save");
+    if (!response.ok) {
+      setSaving(false);
+      return notice(body.error || "Could not save");
+    }
     let view = {
       ...body,
       meta: body.seat_limit ? `${body.seat_limit} seats` : "No limit",
@@ -1054,6 +1185,7 @@ function Programs({ data, set, notice, section = null, title = "Programs" }) {
         : [view, ...data.programs],
     });
     setEditing(null);
+    setSaving(false);
     notice("Saved");
   };
   const remove = async () => {
@@ -1143,17 +1275,23 @@ function Programs({ data, set, notice, section = null, title = "Programs" }) {
                 onChange={(e) => setCover(e.target.files?.[0] || null)}
               />
             </label>
-            <label>
-              Status
-              <select
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value })}
-              >
-                <option value="draft">Draft</option>
-                <option value="published">Published</option>
-                <option value="archived">Archived</option>
-              </select>
-            </label>
+            <fieldset className="program-status-lever">
+              <legend>Program stage</legend>
+              <div role="radiogroup" aria-label="Program stage">
+                {["archived", "draft", "published"].map((status) => (
+                  <button
+                    type="button"
+                    key={status}
+                    role="radio"
+                    aria-checked={form.status === status}
+                    className={form.status === status ? "active" : ""}
+                    onClick={() => setForm({ ...form, status })}
+                  >
+                    {status[0].toUpperCase() + status.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
             <label>
               Program type
               <select
@@ -1181,7 +1319,9 @@ function Programs({ data, set, notice, section = null, title = "Programs" }) {
               </label>
             )}
             <div className="modal-actions">
-              <button className="button primary">Save</button>
+              <button className="button primary" disabled={saving}>
+                {saving ? "Saving…" : "Save"}
+              </button>
               {editing.id && (
                 <button
                   type="button"
@@ -1630,6 +1770,24 @@ function AdminMaterials({
     setEditing(null);
     notice("Updated");
   };
+  const changeAssessmentState = async (item, action) => {
+    const response = await fetch(`/api/assessments/${item.id}/${action}`, {
+      method: "POST",
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok)
+      return notice(body.error || "Could not update assessment");
+    setAssessments((current) =>
+      current.map((row) => (row.id === item.id ? { ...row, ...body } : row)),
+    );
+    notice(
+      action === "publish"
+        ? "Assessment published"
+        : action === "close"
+          ? "Assessment closed"
+          : "Results published",
+    );
+  };
   const exportRows = () => {
     const rows = [
       ["Trainee", "ID", "Responses"],
@@ -1920,6 +2078,32 @@ function AdminMaterials({
                       >
                         View assessment
                       </button>
+                      {!item.is_published && (
+                        <button
+                          className="button small"
+                          onClick={() => changeAssessmentState(item, "publish")}
+                        >
+                          Publish
+                        </button>
+                      )}
+                      {item.is_published && !item.is_finalized && (
+                        <button
+                          className="button small"
+                          onClick={() => changeAssessmentState(item, "close")}
+                        >
+                          Close
+                        </button>
+                      )}
+                      {item.is_published && !item.results_published && (
+                        <button
+                          className="button small"
+                          onClick={() =>
+                            changeAssessmentState(item, "publish-results")
+                          }
+                        >
+                          Publish results
+                        </button>
+                      )}
                       <button
                         className="dots-button"
                         aria-label={`Actions for ${item.title}`}
@@ -2194,6 +2378,952 @@ function ProgramPayment({ program, notice, back }) {
     </>
   );
 }
+function ApplicationWorkspace({
+  program,
+  applications,
+  data,
+  set,
+  notice,
+  decide,
+  removeApplication,
+  setQrTrainee,
+}) {
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
+  const [answers, setAnswers] = useState({});
+  const rows = applications.filter((item) => {
+    const haystack =
+      `${item.name || ""} ${item.email || ""} ${item.public_id || ""} ${item.phone || ""}`.toLowerCase();
+    return (
+      haystack.includes(query.toLowerCase()) &&
+      (status === "all" || String(item.status).toLowerCase() === status)
+    );
+  });
+  return (
+    <section>
+      <div className="between">
+        <div className="filter-row">
+          <input
+            placeholder="Search name, phone or ID"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="all">All statuses</option>
+            <option value="pending">Applied</option>
+            <option value="needs changes">Changes requested</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
+        <a
+          className="button"
+          href={`/api/programs/${program.id}/applications/export.csv`}
+        >
+          Export CSV
+        </a>
+      </div>
+      <div className="table">
+        <table>
+          <thead>
+            <tr>
+              <th>Participant</th>
+              <th>Organization</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length ? (
+              rows.map((item) => (
+                <React.Fragment key={item.id}>
+                  <tr>
+                    <td>
+                      {item.name}
+                      <small>
+                        {item.email} · {item.public_id || ""}
+                      </small>
+                    </td>
+                    <td>{item.organization}</td>
+                    <td>
+                      <span className="status">{item.status}</span>
+                    </td>
+                    <td>
+                      <button
+                        className="button small"
+                        onClick={async () => {
+                          const response = await fetch(
+                            `/api/applications/${item.id}/registration-answers`,
+                          );
+                          setAnswers({
+                            ...answers,
+                            [item.id]: response.ok ? await response.json() : [],
+                          });
+                        }}
+                      >
+                        Review
+                      </button>{" "}
+                      <button
+                        className="button small"
+                        onClick={() => setQrTrainee(item)}
+                      >
+                        QR
+                      </button>{" "}
+                      {item.status === "Pending" && (
+                        <>
+                          <button
+                            className="button small primary"
+                            onClick={() => decide(item, "Approved")}
+                          >
+                            Approve
+                          </button>{" "}
+                          <button
+                            className="button small"
+                            onClick={() => decide(item, "Needs changes")}
+                          >
+                            Changes
+                          </button>{" "}
+                          <button
+                            className="button small danger-button"
+                            onClick={() => decide(item, "Rejected")}
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+                      {item.status === "Approved" && (
+                        <button
+                          className="button small primary"
+                          onClick={async () => {
+                            const response = await fetch(
+                              `/api/applications/${item.id}/enroll`,
+                              { method: "POST" },
+                            );
+                            const body = await response.json();
+                            notice(
+                              response.ok
+                                ? "Enrolled"
+                                : body.error || "Could not enroll",
+                            );
+                          }}
+                        >
+                          Enroll
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                  {answers[item.id] && (
+                    <tr>
+                      <td colSpan="4">
+                        <div className="detail-card">
+                          {answers[item.id].length
+                            ? answers[item.id].map((answer) => (
+                                <div
+                                  key={`${answer.revision_number}-${answer.prompt_snapshot}`}
+                                >
+                                  <b>{answer.prompt_snapshot}</b>
+                                  <span>
+                                    {Array.isArray(answer.answer)
+                                      ? answer.answer.join(", ")
+                                      : String(answer.answer)}
+                                  </span>
+                                </div>
+                              ))
+                            : "No custom answers"}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
+              ))
+            ) : (
+              <tr>
+                <td colSpan="4" className="empty">
+                  No applications
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function RegistrationExperience({ programId }) {
+  const [payload, setPayload] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const [reason, setReason] = useState("");
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    fetch(`/api/programs/${programId}/register`)
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok)
+          throw new Error(body.error || "Registration unavailable");
+        setPayload(body);
+      })
+      .catch((error) => setNotice(error.message));
+    fetch("/api/profile")
+      .then((response) => (response.ok ? response.json() : null))
+      .then(setProfile)
+      .catch(() => {});
+  }, [programId]);
+  const submit = async (event) => {
+    event.preventDefault();
+    const response = await fetch(`/api/programs/${programId}/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason, answers }),
+    });
+    const body = await response.json();
+    setNotice(
+      response.ok
+        ? "Application submitted"
+        : body.error || "Could not submit application",
+    );
+  };
+  if (notice === "Application submitted")
+    return (
+      <section>
+        <Intro title="Application submitted" />
+        <div className="detail-card">
+          Your application has been sent to the coordinator.
+        </div>
+      </section>
+    );
+  if (!payload)
+    return (
+      <section>
+        <Intro title={notice || "Registration"} />
+      </section>
+    );
+  return (
+    <section className="registration-experience">
+      <Intro title={payload.program.title} />
+      <p>{payload.program.eligibility}</p>
+      {payload.program.location && <small>{payload.program.location}</small>}
+      <small>
+        {payload.program.application_opens_at
+          ? new Date(payload.program.application_opens_at).toLocaleDateString()
+          : "Open"}{" "}
+        –{" "}
+        {payload.program.application_closes_at
+          ? new Date(payload.program.application_closes_at).toLocaleDateString()
+          : "No closing date"}
+      </small>
+      {notice && <div className="toast">{notice}</div>}
+      <form onSubmit={submit}>
+        {profile && (
+          <div className="detail-card">
+            <b>{profile.full_name}</b>
+            <span>
+              {profile.phone} · {profile.organization} ·{" "}
+              {profile.township || ""}
+            </span>
+          </div>
+        )}
+        <h2>{payload.form.title}</h2>
+        <p>{payload.form.description}</p>
+        {payload.questions.map((question) => (
+          <label key={question.id}>
+            {question.prompt}
+            {question.is_required ? " *" : ""}
+            {["long_text"].includes(question.field_type) ? (
+              <textarea
+                required={question.is_required}
+                value={answers[question.id] || ""}
+                onChange={(e) =>
+                  setAnswers({ ...answers, [question.id]: e.target.value })
+                }
+              />
+            ) : ["single_choice", "dropdown"].includes(question.field_type) ? (
+              <select
+                required={question.is_required}
+                value={answers[question.id] || ""}
+                onChange={(e) =>
+                  setAnswers({ ...answers, [question.id]: e.target.value })
+                }
+              >
+                <option value="">Select</option>
+                {question.options.map((option) => (
+                  <option key={option.id} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            ) : question.field_type === "multiple_choice" ? (
+              <div>
+                {question.options.map((option) => (
+                  <label key={option.id}>
+                    <input
+                      type="checkbox"
+                      checked={(answers[question.id] || []).includes(
+                        option.value,
+                      )}
+                      onChange={(e) => {
+                        const current = answers[question.id] || [];
+                        setAnswers({
+                          ...answers,
+                          [question.id]: e.target.checked
+                            ? [...current, option.value]
+                            : current.filter((value) => value !== option.value),
+                        });
+                      }}
+                    />{" "}
+                    {option.label}
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <input
+                type={
+                  question.field_type === "number"
+                    ? "number"
+                    : question.field_type === "date"
+                      ? "date"
+                      : "text"
+                }
+                required={question.is_required}
+                value={answers[question.id] || ""}
+                onChange={(e) =>
+                  setAnswers({ ...answers, [question.id]: e.target.value })
+                }
+              />
+            )}
+          </label>
+        ))}
+        <label>
+          Reason for joining
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </label>
+        <button className="button primary">Submit application</button>
+      </form>
+    </section>
+  );
+}
+
+function RegistrationBuilder({ program, notice }) {
+  const [form, setForm] = useState(null);
+  const [title, setTitle] = useState("Registration");
+  const [description, setDescription] = useState("");
+  const [draft, setDraft] = useState(null);
+  const [preview, setPreview] = useState(false);
+  const [editingQuestion, setEditingQuestion] = useState(null);
+  const [question, setQuestion] = useState({
+    prompt: "",
+    fieldType: "short_text",
+    required: false,
+    options: "",
+  });
+  const load = async () => {
+    const response = await fetch(`/api/programs/${program.id}/registration`);
+    const body = await response.json();
+    if (!response.ok)
+      return notice(body.error || "Could not load registration");
+    setForm(body.form);
+    setTitle(body.form?.title || "Registration");
+    setDescription(body.form?.description || "");
+    setDraft(body.version);
+  };
+  useEffect(() => {
+    load();
+  }, [program.id]);
+  const saveForm = async () => {
+    const response = await fetch(`/api/programs/${program.id}/registration`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, description }),
+    });
+    const body = await response.json();
+    if (!response.ok)
+      return notice(body.error || "Could not save registration");
+    notice("Registration saved");
+    load();
+  };
+  const newVersion = async () => {
+    const response = await fetch(
+      `/api/programs/${program.id}/registration/versions`,
+      { method: "POST" },
+    );
+    const body = await response.json();
+    if (!response.ok) return notice(body.error || "Could not create draft");
+    load();
+  };
+  const addQuestion = async (event) => {
+    event.preventDefault();
+    if (!draft) return notice("Save the registration first");
+    const response = await fetch(
+      editingQuestion
+        ? `/api/registration-questions/${editingQuestion}`
+        : `/api/registration-versions/${draft.id}/questions`,
+      {
+        method: editingQuestion ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...question,
+          options: question.options
+            .split("\n")
+            .map((value) => value.trim())
+            .filter(Boolean),
+        }),
+      },
+    );
+    const body = await response.json();
+    if (!response.ok) return notice(body.error || "Could not add question");
+    if (editingQuestion) load();
+    else setDraft({ ...draft, questions: [...(draft.questions || []), body] });
+    setEditingQuestion(null);
+    setQuestion({
+      prompt: "",
+      fieldType: "short_text",
+      required: false,
+      options: "",
+    });
+  };
+  const duplicate = async (id) => {
+    await fetch(`/api/registration-questions/${id}/duplicate`, {
+      method: "POST",
+    });
+    load();
+  };
+  const editQuestion = (item) => {
+    setEditingQuestion(item.id);
+    setQuestion({
+      prompt: item.prompt,
+      fieldType: item.field_type,
+      required: item.is_required,
+      options: (item.options || []).map((option) => option.value).join("\n"),
+    });
+  };
+  const remove = async (id) => {
+    await fetch(`/api/registration-questions/${id}`, { method: "DELETE" });
+    load();
+  };
+  const reorder = async (questionIds) => {
+    if (!draft) return;
+    await fetch(`/api/registration-versions/${draft.id}/reorder`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ questionIds }),
+    });
+    load();
+  };
+  const move = (index, delta) => {
+    const ids = (draft?.questions || []).map((item) => item.id);
+    const target = index + delta;
+    if (target < 0 || target >= ids.length) return;
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    reorder(ids);
+  };
+  const drop = (event, targetIndex) => {
+    event.preventDefault();
+    const sourceId = event.dataTransfer.getData("text/plain");
+    const ids = (draft?.questions || []).map((item) => item.id);
+    const sourceIndex = ids.indexOf(sourceId);
+    if (sourceIndex < 0 || sourceIndex === targetIndex) return;
+    ids.splice(sourceIndex, 1);
+    ids.splice(targetIndex, 0, sourceId);
+    reorder(ids);
+  };
+  const publish = async () => {
+    const response = await fetch(
+      `/api/registration-versions/${draft.id}/publish`,
+      { method: "POST" },
+    );
+    const body = await response.json();
+    notice(
+      response.ok
+        ? "Registration published"
+        : body.error || "Could not publish",
+    );
+    load();
+  };
+  const copyLink = async () => {
+    await navigator.clipboard?.writeText(
+      `${window.location.origin}/programs/${program.id}/register`,
+    );
+    notice("Registration link copied");
+  };
+  return (
+    <section className="registration-builder">
+      <div className="between">
+        <h2>Registration form</h2>
+        <div>
+          <button className="button" onClick={() => setPreview(!preview)}>
+            {preview ? "Edit" : "Preview"}
+          </button>{" "}
+          <button className="button" onClick={newVersion}>
+            New version
+          </button>
+          <button className="button" onClick={copyLink}>
+            Copy link
+          </button>
+        </div>
+      </div>
+      <label>
+        Form title
+        <input value={title} onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      <label>
+        Description
+        <textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </label>
+      <button className="button primary" onClick={saveForm}>
+        Save draft
+      </button>
+      {draft && !preview && (
+        <>
+          <div className="between">
+            <h3>Questions · v{draft.version_number}</h3>
+            <button
+              className="button primary"
+              onClick={publish}
+              disabled={draft.status !== "draft"}
+            >
+              Publish
+            </button>
+          </div>
+          <div className="list-stack">
+            {(draft.questions || []).map((item, index) => (
+              <article
+                className="detail-card"
+                draggable
+                key={item.id}
+                onDragStart={(event) =>
+                  event.dataTransfer.setData("text/plain", item.id)
+                }
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => drop(event, index)}
+              >
+                <span className="drag-handle" aria-label="Drag question">
+                  ☷
+                </span>
+                <b>{item.prompt}</b>
+                <small>
+                  {item.field_type} ·{" "}
+                  {item.is_required ? "Required" : "Optional"}
+                </small>
+                <div>
+                  <button
+                    className="button small"
+                    onClick={() => editQuestion(item)}
+                  >
+                    Edit
+                  </button>{" "}
+                  <button
+                    className="button small"
+                    onClick={() => duplicate(item.id)}
+                  >
+                    Duplicate
+                  </button>{" "}
+                  <button
+                    className="button small"
+                    onClick={() => remove(item.id)}
+                  >
+                    Delete
+                  </button>
+                  {index > 0 && (
+                    <button
+                      className="button small"
+                      aria-label="Move question up"
+                      onClick={() => move(index, -1)}
+                    >
+                      ↑
+                    </button>
+                  )}
+                  {index < draft.questions.length - 1 && (
+                    <button
+                      className="button small"
+                      aria-label="Move question down"
+                      onClick={() => move(index, 1)}
+                    >
+                      ↓
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+          <form className="detail-card" onSubmit={addQuestion}>
+            <h3>{editingQuestion ? "Edit question" : "Add question"}</h3>
+            <input
+              required
+              placeholder="Question"
+              value={question.prompt}
+              onChange={(e) =>
+                setQuestion({ ...question, prompt: e.target.value })
+              }
+            />
+            <select
+              value={question.fieldType}
+              onChange={(e) =>
+                setQuestion({ ...question, fieldType: e.target.value })
+              }
+            >
+              {[
+                "short_text",
+                "long_text",
+                "number",
+                "single_choice",
+                "multiple_choice",
+                "dropdown",
+                "date",
+              ].map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
+            {["single_choice", "multiple_choice", "dropdown"].includes(
+              question.fieldType,
+            ) && (
+              <textarea
+                placeholder="Options, one per line"
+                value={question.options}
+                onChange={(e) =>
+                  setQuestion({ ...question, options: e.target.value })
+                }
+              />
+            )}
+            <label>
+              <input
+                type="checkbox"
+                checked={question.required}
+                onChange={(e) =>
+                  setQuestion({ ...question, required: e.target.checked })
+                }
+              />{" "}
+              Required
+            </label>
+            <button className="button primary">
+              {editingQuestion ? "Save question" : "Add question"}
+            </button>
+          </form>
+        </>
+      )}
+      {preview && (
+        <div className="detail-card">
+          <h3>{title}</h3>
+          <p>{description}</p>
+          {(draft?.questions || []).map((item) => (
+            <label key={item.id}>
+              {item.prompt}
+              {item.is_required ? " *" : ""}
+              <input disabled placeholder={item.field_type} />
+            </label>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ParticipantsWorkspace({ program, notice }) {
+  const [rows, setRows] = useState([]);
+  const [query, setQuery] = useState("");
+  const [attendanceFilter, setAttendanceFilter] = useState("all");
+  const [qr, setQr] = useState(null);
+  const load = () =>
+    fetch(`/api/programs/${program.id}/participants`)
+      .then((r) => r.json())
+      .then(setRows)
+      .catch(() => notice("Could not load participants"));
+  useEffect(() => {
+    load();
+  }, [program.id]);
+  const filtered = rows.filter((row) =>
+    `${row.name} ${row.public_id} ${row.phone}`
+      .toLowerCase()
+      .includes(query.toLowerCase()),
+  );
+  return (
+    <section>
+      <div className="between">
+        <input
+          placeholder="Search participants"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div>
+          <a
+            className="button"
+            href={`/api/programs/${program.id}/participants/export.csv`}
+          >
+            Export CSV
+          </a>{" "}
+          <button className="button" onClick={() => window.print()}>
+            Print list
+          </button>
+        </div>
+      </div>
+      <div className="table">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Participant ID</th>
+              <th>Phone</th>
+              <th>Status</th>
+              <th>QR</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.length ? (
+              filtered.map((row) => (
+                <tr key={row.id}>
+                  <td>
+                    {row.name}
+                    <small>{row.email}</small>
+                  </td>
+                  <td>{row.public_id}</td>
+                  <td>{row.phone}</td>
+                  <td>{row.status}</td>
+                  <td>
+                    <button
+                      className="button small"
+                      onClick={() => setQr({ ...row, trainee_id: row.id })}
+                    >
+                      Attendance QR
+                    </button>
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan="5" className="empty">
+                  No enrolled participants
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {qr && (
+        <TraineeQrCard
+          trainee={qr}
+          program={program}
+          close={() => setQr(null)}
+        />
+      )}
+    </section>
+  );
+}
+
+function ProgramCompletion({ program, notice }) {
+  const [criteria, setCriteria] = useState({
+    minimum_attendance_percent: 0,
+    require_pre_test: false,
+    require_post_test: false,
+    minimum_assessment_percent: "",
+    require_evaluation: false,
+    excused_counts_as_present: true,
+  });
+  const [participants, setParticipants] = useState([]);
+  const load = async () => {
+    const [criteriaResponse, completionResponse] = await Promise.all([
+      fetch(`/api/programs/${program.id}/completion-criteria`),
+      fetch(`/api/programs/${program.id}/completion`),
+    ]);
+    if (criteriaResponse.ok) setCriteria(await criteriaResponse.json());
+    if (completionResponse.ok)
+      setParticipants((await completionResponse.json()).participants || []);
+  };
+  useEffect(() => {
+    load().catch(() => notice("Could not load completion"));
+  }, [program.id]);
+  const saveCriteria = async (event) => {
+    event.preventDefault();
+    const response = await fetch(
+      `/api/programs/${program.id}/completion-criteria`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          minimumAttendancePercent: criteria.minimum_attendance_percent,
+          requirePreTest: criteria.require_pre_test,
+          requirePostTest: criteria.require_post_test,
+          minimumAssessmentPercent:
+            criteria.minimum_assessment_percent === ""
+              ? null
+              : criteria.minimum_assessment_percent,
+          requireEvaluation: criteria.require_evaluation,
+          excusedCountsAsPresent: criteria.excused_counts_as_present,
+        }),
+      },
+    );
+    const body = await response.json();
+    if (!response.ok) return notice(body.error || "Could not save criteria");
+    setCriteria(body);
+    notice("Completion criteria saved");
+    load();
+  };
+  const decide = async (traineeId, state) => {
+    const reason = window.prompt(
+      state === "completed"
+        ? "Record the completion reason"
+        : "Record the incomplete reason",
+    );
+    if (!reason) return;
+    const response = await fetch(
+      `/api/programs/${program.id}/completion/${traineeId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state, reason }),
+      },
+    );
+    if (!response.ok)
+      return notice(
+        (await response.json()).error || "Could not update completion",
+      );
+    load();
+  };
+  const publish = async () => {
+    const response = await fetch(
+      `/api/programs/${program.id}/completion/publish`,
+      { method: "POST" },
+    );
+    if (!response.ok) return notice("Could not publish completion");
+    notice("Completion results published");
+  };
+  return (
+    <section>
+      <div className="between">
+        <h2>Completion</h2>
+        <button className="button" onClick={publish}>
+          Publish results
+        </button>
+      </div>
+      <form className="detail-card profile-form" onSubmit={saveCriteria}>
+        <label>
+          Minimum attendance %
+          <input
+            type="number"
+            min="0"
+            max="100"
+            value={criteria.minimum_attendance_percent ?? 0}
+            onChange={(e) =>
+              setCriteria({
+                ...criteria,
+                minimum_attendance_percent: e.target.value,
+              })
+            }
+          />
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={Boolean(criteria.require_pre_test)}
+            onChange={(e) =>
+              setCriteria({ ...criteria, require_pre_test: e.target.checked })
+            }
+          />{" "}
+          Required pre-test
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={Boolean(criteria.require_post_test)}
+            onChange={(e) =>
+              setCriteria({ ...criteria, require_post_test: e.target.checked })
+            }
+          />{" "}
+          Required post-test
+        </label>
+        <label>
+          Minimum assessment %
+          <input
+            type="number"
+            min="0"
+            max="100"
+            value={criteria.minimum_assessment_percent ?? ""}
+            onChange={(e) =>
+              setCriteria({
+                ...criteria,
+                minimum_assessment_percent: e.target.value,
+              })
+            }
+          />
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={Boolean(criteria.require_evaluation)}
+            onChange={(e) =>
+              setCriteria({ ...criteria, require_evaluation: e.target.checked })
+            }
+          />{" "}
+          Required evaluation
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={criteria.excused_counts_as_present !== false}
+            onChange={(e) =>
+              setCriteria({
+                ...criteria,
+                excused_counts_as_present: e.target.checked,
+              })
+            }
+          />{" "}
+          Count excused as attended
+        </label>
+        <button className="button primary">Save criteria</button>
+      </form>
+      <div className="table">
+        <table>
+          <thead>
+            <tr>
+              <th>Participant</th>
+              <th>Attendance</th>
+              <th>Pre</th>
+              <th>Post</th>
+              <th>State</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {participants.map((row) => (
+              <tr key={row.trainee_id}>
+                <td>
+                  {row.full_name}
+                  <small>{row.public_id}</small>
+                </td>
+                <td>{Number(row.attendance_percent || 0).toFixed(1)}%</td>
+                <td>{row.pre_submitted ? "Submitted" : "Missing"}</td>
+                <td>{row.post_submitted ? "Submitted" : "Missing"}</td>
+                <td>{row.state}</td>
+                <td>
+                  <button
+                    className="button small"
+                    onClick={() => decide(row.trainee_id, "completed")}
+                  >
+                    Complete
+                  </button>
+                  <button
+                    className="button small"
+                    onClick={() => decide(row.trainee_id, "incomplete")}
+                  >
+                    Incomplete
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function ProgramAdmin({ program, data, set, notice, back, initialTab = null }) {
   const [tab, setTab] = useState(initialTab || "menu");
   const [assessments, setAssessments] = useState([]);
@@ -2277,11 +3407,14 @@ function ProgramAdmin({ program, data, set, notice, back, initialTab = null }) {
   };
   const labels = {
     applications: "Applications",
+    registration: "Registration",
+    participants: "Participants",
     sessions: "Sessions",
     trainers: "Trainers",
     resources: "Resources",
     assessments: "Assessments",
     attendance: "Attendance",
+    completion: "Completion",
   };
   return (
     <>
@@ -2292,11 +3425,14 @@ function ProgramAdmin({ program, data, set, notice, back, initialTab = null }) {
           </button>
           <div className="program-menu admin-program-menu">
             <button onClick={() => setTab("applications")}>Applications</button>
+            <button onClick={() => setTab("registration")}>Registration</button>
+            <button onClick={() => setTab("participants")}>Participants</button>
             <button onClick={() => setTab("sessions")}>Sessions</button>
             <button onClick={() => setTab("trainers")}>Trainers</button>
             <button onClick={() => setTab("resources")}>Resources</button>
             <button onClick={() => setTab("assessments")}>Assessments</button>
             <button onClick={() => setTab("attendance")}>Attendance</button>
+            <button onClick={() => setTab("completion")}>Completion</button>
             <button onClick={() => setTab("payment")}>Payment</button>
           </div>
         </>
@@ -2311,66 +3447,22 @@ function ProgramAdmin({ program, data, set, notice, back, initialTab = null }) {
             </button>
           )}
           {tab === "applications" && (
-            <div className="table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Trainee</th>
-                    <th>Organization</th>
-                    <th>Status</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {applications.map((item) => (
-                    <tr key={item.id}>
-                      <td>
-                        {item.name}
-                        <small>{item.email}</small>
-                      </td>
-                      <td>{item.organization}</td>
-                      <td>
-                        <span className="status">{item.status}</span>
-                      </td>
-                      <td>
-                        <button
-                          className="button small"
-                          onClick={() => setQrTrainee(item)}
-                        >
-                          QR
-                        </button>{" "}
-                        {item.program_type === "paid"
-                          ? null
-                          : item.status === "Pending" && (
-                              <>
-                                <button
-                                  className="button small primary"
-                                  onClick={() => decide(item, "Approved")}
-                                >
-                                  Accept
-                                </button>{" "}
-                                {item.program_type !== "paid" && (
-                                  <button
-                                    className="button small danger-button"
-                                    onClick={() => decide(item, "Rejected")}
-                                  >
-                                    Reject
-                                  </button>
-                                )}
-                              </>
-                            )}
-                        <button
-                          className="button small danger-button"
-                          onClick={() => removeApplication(item)}
-                        >
-                          Remove
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ApplicationWorkspace
+              program={program}
+              applications={applications}
+              data={data}
+              set={set}
+              notice={notice}
+              decide={decide}
+              removeApplication={removeApplication}
+              setQrTrainee={setQrTrainee}
+            />
+          )}
+          {tab === "registration" && (
+            <RegistrationBuilder program={program} notice={notice} />
+          )}
+          {tab === "participants" && (
+            <ParticipantsWorkspace program={program} notice={notice} />
           )}
           {tab === "sessions" && (
             <ProgramSessions program={program} data={data} notice={notice} />
@@ -2399,6 +3491,9 @@ function ProgramAdmin({ program, data, set, notice, back, initialTab = null }) {
           )}{" "}
           {tab === "attendance" && (
             <ProgramAttendance program={program} notice={notice} />
+          )}{" "}
+          {tab === "completion" && (
+            <ProgramCompletion program={program} notice={notice} />
           )}{" "}
           {tab === "payment" && (
             <ProgramPayment
@@ -2477,6 +3572,14 @@ function ProgramTrainers({ program, notice }) {
 function ProgramSessions({ program, data, notice }) {
   const [sessions, setSessions] = useState([]);
   const [dragging, setDragging] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState({
+    title: "",
+    startsAt: "",
+    endsAt: "",
+    location: "",
+    description: "",
+  });
   const load = () =>
     fetch(`/api/programs/${program.id}/sessions`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
@@ -2505,37 +3608,142 @@ function ProgramSessions({ program, data, notice }) {
     });
     if (!response.ok) notice("Could not save session order");
   };
+  const create = async (event) => {
+    event.preventDefault();
+    const response = await fetch(`/api/programs/${program.id}/sessions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(draft),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) return notice(body.error || "Could not create session");
+    setDraft({
+      title: "",
+      startsAt: "",
+      endsAt: "",
+      location: "",
+      description: "",
+    });
+    setCreating(false);
+    notice("Session created");
+    load();
+  };
+  const updateStatus = async (session, status) => {
+    const response = await fetch(`/api/sessions/${session.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) return notice(body.error || "Could not update session");
+    notice("Session updated");
+    load();
+  };
   return (
-    <div className="session-card-list">
-      {sessions.length ? (
-        sessions.map((session) => (
-          <article
-            className="session-card"
-            draggable
-            key={session.id}
-            onDragStart={() => setDragging(session.id)}
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={() => drop(session.id)}
-          >
-            <span className="drag-handle" aria-label="Drag to reorder">
-              ⠿
-            </span>
-            <div>
-              <h3>{session.title}</h3>
-              <p>
-                {new Date(session.starts_at).toLocaleString()} ·{" "}
-                {session.location}
-              </p>
-            </div>
-            <span className="status">
-              {session.check_in_is_open ? "Open" : "Scheduled"}
-            </span>
-          </article>
-        ))
-      ) : (
-        <Empty title="No sessions" />
+    <>
+      <div className="screen-actions">
+        <button
+          className="button primary"
+          onClick={() => setCreating((value) => !value)}
+        >
+          {creating ? "Cancel" : "New session"}
+        </button>
+      </div>
+      {creating && (
+        <form className="detail-card profile-form" onSubmit={create}>
+          <label>
+            Session title
+            <input
+              required
+              value={draft.title}
+              onChange={(event) =>
+                setDraft({ ...draft, title: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            Starts
+            <input
+              required
+              type="datetime-local"
+              value={draft.startsAt}
+              onChange={(event) =>
+                setDraft({ ...draft, startsAt: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            Ends
+            <input
+              required
+              type="datetime-local"
+              value={draft.endsAt}
+              onChange={(event) =>
+                setDraft({ ...draft, endsAt: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            Location
+            <input
+              required
+              value={draft.location}
+              onChange={(event) =>
+                setDraft({ ...draft, location: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            Description
+            <textarea
+              value={draft.description}
+              onChange={(event) =>
+                setDraft({ ...draft, description: event.target.value })
+              }
+            />
+          </label>
+          <button className="button primary">Create session</button>
+        </form>
       )}
-    </div>
+      <div className="session-card-list">
+        {sessions.length ? (
+          sessions.map((session) => (
+            <article
+              className="session-card"
+              draggable
+              key={session.id}
+              onDragStart={() => setDragging(session.id)}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={() => drop(session.id)}
+            >
+              <span className="drag-handle" aria-label="Drag to reorder">
+                ⠿
+              </span>
+              <div>
+                <h3>{session.title}</h3>
+                <p>
+                  {new Date(session.starts_at).toLocaleString()} ·{" "}
+                  {session.location}
+                </p>
+              </div>
+              <select
+                className="status"
+                value={session.status || "scheduled"}
+                onChange={(event) => updateStatus(session, event.target.value)}
+                aria-label={`Status for ${session.title}`}
+              >
+                <option value="scheduled">Scheduled</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </article>
+          ))
+        ) : (
+          <Empty title="No sessions" />
+        )}
+      </div>
+    </>
   );
 }
 function Sessions({ data, notice }) {
@@ -2863,6 +4071,52 @@ function LegacyPaidProgramPayment({
   );
 }
 
+function TraineeResults({ program }) {
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    fetch(`/api/my/programs/${program.id}/results`)
+      .then((response) => (response.ok ? response.json() : Promise.reject()))
+      .then(setResult)
+      .catch(() => setResult(null));
+  }, [program.id]);
+  if (!result) return <Empty title="Results are not available" />;
+  const percentage = (row) =>
+    row.max_score
+      ? `${((Number(row.score) / Number(row.max_score)) * 100).toFixed(1)}%`
+      : "—";
+  return (
+    <section>
+      <h2>Results</h2>
+      <div className="detail-card">
+        <b>{result.program}</b>
+        <span>
+          Attendance: {result.attendance.attended || 0} /{" "}
+          {result.attendance.sessions || 0} completed sessions
+        </span>
+        <span>Completion: {result.completion.state}</span>
+        {result.completion.completed_at && (
+          <span>
+            Completed:{" "}
+            {new Date(result.completion.completed_at).toLocaleDateString()}
+          </span>
+        )}
+      </div>
+      <div className="list-stack">
+        {result.assessments.map((assessment) => (
+          <article className="detail-card" key={assessment.id}>
+            <b>{assessment.title}</b>
+            <span>{assessment.purpose}</span>
+            <strong>
+              {assessment.score} / {assessment.max_score} (
+              {percentage(assessment)})
+            </strong>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function ProgramTabs({ program, data, notice }) {
   const [tab, setTab] = useState("menu");
   const [sessions, setSessions] = useState([]);
@@ -2929,6 +4183,7 @@ function ProgramTabs({ program, data, notice }) {
           <button onClick={() => setTab("sessions")}>Sessions</button>
           <button onClick={() => setTab("resources")}>Resources</button>
           <button onClick={() => setTab("assessments")}>Assessments</button>
+          <button onClick={() => setTab("results")}>Results</button>
         </div>
       ) : (
         <>
@@ -3015,6 +4270,7 @@ function ProgramTabs({ program, data, notice }) {
               mode="assessments"
             />
           )}
+          {tab === "results" && <TraineeResults program={program} />}
         </>
       )}
     </>
@@ -4775,6 +6031,471 @@ function TrainerMaterials() {
     </>
   );
 }
+function StaffSyncWorkspace() {
+  const [sessions, setSessions] = useState([]);
+  const [offlineSessions, setOfflineSessions] = useState([]);
+  const [pending, setPending] = useState([]);
+  const [message, setMessage] = useState("");
+  const deviceId = getDeviceId();
+  const refresh = async () => {
+    setOfflineSessions(await listOfflineSessions().catch(() => []));
+    setPending(await listPendingAttendanceEvents().catch(() => []));
+    try {
+      const response = await fetch("/api/staff/sessions");
+      if (response.ok) setSessions(await response.json());
+    } catch {}
+  };
+  useEffect(() => {
+    clearExpiredOfflineData().finally(refresh);
+  }, []);
+  const download = async (session) => {
+    const response = await fetch(
+      `/api/staff/sessions/${session.id}/offline/prepare`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceId }),
+      },
+    );
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok)
+      return setMessage(body.error || "Could not download session");
+    await cacheOfflineSession(body);
+    setMessage("Session downloaded for offline attendance");
+    refresh();
+  };
+  const syncNow = async () => {
+    const events = await listPendingAttendanceEvents();
+    const grouped = events
+      .filter((event) => event.syncState !== "synced")
+      .reduce((all, event) => {
+        (all[event.sessionId] ||= []).push(event);
+        return all;
+      }, {});
+    let acknowledged = 0;
+    for (const [sessionId, batch] of Object.entries(grouped)) {
+      try {
+        const response = await fetch(
+          `/api/staff/sessions/${sessionId}/offline/sync`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ deviceId, events: batch }),
+          },
+        );
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Sync failed");
+        for (const ack of body.acknowledgements || []) {
+          await markAttendanceEvent(
+            ack.eventId,
+            ack.state === "synced" || ack.state === "duplicate"
+              ? "synced"
+              : "failed",
+            ack.error,
+          );
+          if (ack.state === "synced" || ack.state === "duplicate")
+            acknowledged += 1;
+        }
+      } catch (error) {
+        for (const event of batch)
+          await markAttendanceEvent(event.eventId, "failed", error.message);
+      }
+    }
+    setMessage(
+      `${acknowledged} attendance record${acknowledged === 1 ? "" : "s"} synchronized`,
+    );
+    refresh();
+  };
+  return (
+    <section>
+      <Intro title="Sync" />
+      <div className="detail-card">
+        <b>{navigator.onLine ? "Online" : "Offline"}</b>
+        <span>
+          {pending.length} attendance records pending or needing recovery.
+        </span>
+        <button
+          className="button primary"
+          onClick={syncNow}
+          disabled={!navigator.onLine || !pending.length}
+        >
+          Sync now
+        </button>
+        {message && <small>{message}</small>}
+      </div>
+      <h3>Downloaded sessions</h3>
+      <div className="list-stack">
+        {offlineSessions.map((session) => (
+          <article className="detail-card" key={session.id}>
+            <b>
+              {session.program} · {session.title}
+            </b>
+            <span>
+              {session.roster?.length || 0} participants · roster revision{" "}
+              {session.roster_revision}
+            </span>
+            <small>
+              Last downloaded {new Date(session.cachedAt).toLocaleString()}
+            </small>
+          </article>
+        ))}
+      </div>
+      <h3>Available sessions</h3>
+      <div className="list-stack">
+        {sessions.map((session) => (
+          <article className="detail-card" key={session.id}>
+            <b>
+              {session.program} · {session.title}
+            </b>
+            <span>
+              {new Date(session.starts_at).toLocaleString()} ·{" "}
+              {session.location}
+            </span>
+            <button className="button" onClick={() => download(session)}>
+              Download for offline use
+            </button>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function StaffWorkspace({ screen }) {
+  const [sessions, setSessions] = useState([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [rows, setRows] = useState([]);
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState("");
+  const [staffId, setStaffId] = useState("");
+  const deviceId = getDeviceId();
+  const loadSessions = () => {
+    fetch("/api/staff/sessions")
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok)
+          throw new Error(body.error || "Could not load assigned sessions");
+        setSessions(body);
+        setSelectedId((current) => current || body[0]?.id || "");
+      })
+      .catch(async (reason) => {
+        const cached = await listOfflineSessions().catch(() => []);
+        setSessions(cached);
+        setSelectedId((current) => current || cached[0]?.id || "");
+        setError(
+          cached.length
+            ? "Offline: using the downloaded roster"
+            : reason.message,
+        );
+      });
+  };
+  const loadRoster = () =>
+    selectedId &&
+    fetch(`/api/staff/sessions/${selectedId}/attendance`)
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok)
+          throw new Error(body.error || "Could not load attendance");
+        setRows(body);
+      })
+      .catch(async (reason) => {
+        const cached = await getOfflineSession(selectedId).catch(() => null);
+        if (cached?.roster)
+          setRows(
+            cached.roster.map((row) => ({
+              ...row,
+              attendance_state:
+                row.status === "unmarked"
+                  ? "Unmarked"
+                  : String(row.status).replace(/^./, (value) =>
+                      value.toUpperCase(),
+                    ),
+            })),
+          );
+        else setError(reason.message);
+      });
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => setStaffId(body?.account?.id || ""))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    loadSessions();
+  }, []);
+  useEffect(() => {
+    loadRoster();
+  }, [selectedId]);
+  const selected = sessions.find((session) => session.id === selectedId);
+  const openAttendance = async () => {
+    const response = await fetch(`/api/sessions/${selectedId}/check-in/open`, {
+      method: "POST",
+    });
+    const body = await response.json();
+    if (!response.ok)
+      return setError(body.error || "Could not open attendance");
+    setError("Attendance open");
+    loadSessions();
+    loadRoster();
+  };
+  const record = async (traineeId, status = "present") => {
+    const event = makeAttendanceEvent({
+      programId: selected?.program_id,
+      sessionId: selectedId,
+      traineeId,
+      staffId,
+      deviceId,
+      status,
+      source: status === "excused" ? "excused" : "staff_manual",
+      baseRevision:
+        rows.find((row) => row.trainee_id === traineeId)?.revision || null,
+    });
+    if (!navigator.onLine) {
+      await queueAttendanceEvent(event);
+      setRows((current) =>
+        current.map((row) =>
+          row.trainee_id === traineeId
+            ? {
+                ...row,
+                status,
+                attendance_state: status[0].toUpperCase() + status.slice(1),
+                source: "Saved on this device",
+              }
+            : row,
+        ),
+      );
+      return setError("Saved on this device; sync when online");
+    }
+    const response = await fetch(
+      `/api/staff/sessions/${selectedId}/attendance`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ traineeId, status }),
+      },
+    );
+    const body = await response.json();
+    if (!response.ok) {
+      await queueAttendanceEvent(event);
+      return setError("Network unavailable; saved on this device");
+    }
+    setError("Attendance updated");
+    loadRoster();
+  };
+  const closeAttendance = async () => {
+    const pending = (
+      await listPendingAttendanceEvents().catch(() => [])
+    ).filter(
+      (event) => event.sessionId === selectedId && event.syncState !== "synced",
+    );
+    if (pending.length)
+      return setError("Sync pending attendance before closing this session");
+    const response = await fetch(
+      `/api/staff/sessions/${selectedId}/attendance/close`,
+      { method: "POST" },
+    );
+    const body = await response.json();
+    if (!response.ok)
+      return setError(body.error || "Could not close attendance");
+    await fetch(`/api/staff/sessions/${selectedId}/attendance/submit`, {
+      method: "POST",
+    });
+    setError("Attendance submitted");
+    loadSessions();
+    loadRoster();
+  };
+  const visibleRows = rows.filter((row) =>
+    `${row.name} ${row.public_id} ${row.phone}`
+      .toLowerCase()
+      .includes(query.toLowerCase()),
+  );
+  const todayKey = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Yangon",
+  }).format(new Date());
+  const todaySessions = sessions.filter(
+    (session) =>
+      new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Yangon" }).format(
+        new Date(session.starts_at),
+      ) === todayKey,
+  );
+  if (screen === "sync") return <StaffSyncWorkspace />;
+  return (
+    <section>
+      <Intro
+        title={
+          screen === "today"
+            ? "Today"
+            : screen[0].toUpperCase() + screen.slice(1)
+        }
+      />
+      {error && <div className="toast">{error}</div>}
+      <div className="staff-session-picker">
+        <select
+          value={selectedId}
+          onChange={(event) => setSelectedId(event.target.value)}
+        >
+          <option value="">Select session</option>
+          {sessions.map((session) => (
+            <option key={session.id} value={session.id}>
+              {session.program} · {session.title}
+            </option>
+          ))}
+        </select>
+        {selected && (
+          <button className="button primary" onClick={openAttendance}>
+            {selected.check_in_is_open ? "Attendance open" : "Open attendance"}
+          </button>
+        )}
+      </div>
+      {screen === "today" && (
+        <div className="list-stack">
+          {(todaySessions.length ? todaySessions : sessions).map((session) => (
+            <article
+              className="detail-card"
+              key={session.id}
+              onClick={() => setSelectedId(session.id)}
+            >
+              <b>{session.program}</b>
+              <span>
+                {session.title} · {session.location}
+              </span>
+              <small>
+                {new Intl.DateTimeFormat("en-GB", {
+                  timeZone: "Asia/Yangon",
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                }).format(new Date(session.starts_at))}{" "}
+                · {session.present_participants || 0}/
+                {session.expected_participants || 0} present
+              </small>
+            </article>
+          ))}
+        </div>
+      )}
+      {screen !== "today" && selected && (
+        <>
+          <div className="between">
+            <input
+              placeholder="Search name, participant ID or phone"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <span>
+              {selected.present_participants || 0}/
+              {selected.expected_participants || 0} present
+            </span>
+          </div>
+          <div className="staff-filter-row">
+            {[
+              ["all", "All"],
+              ["present", "Present"],
+              ["not-arrived", "Not arrived"],
+              ["excused", "Excused"],
+              ["absent", "Absent"],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                className={attendanceFilter === value ? "active" : ""}
+                onClick={() => setAttendanceFilter(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <AttendanceScanner
+            sessionId={selectedId}
+            endpoint="/api/staff/sessions"
+            close={loadRoster}
+            offlineSubmit={async (traineeId) => {
+              const event = makeAttendanceEvent({
+                programId: selected?.program_id,
+                sessionId: selectedId,
+                traineeId,
+                staffId,
+                deviceId,
+                status: "present",
+                source: "staff_qr",
+                baseRevision:
+                  rows.find((row) => row.trainee_id === traineeId)?.revision ||
+                  null,
+              });
+              await queueAttendanceEvent(event);
+              setRows((current) =>
+                current.map((row) =>
+                  row.trainee_id === traineeId
+                    ? {
+                        ...row,
+                        status: "present",
+                        attendance_state: "Present",
+                        source: "Saved on this device",
+                      }
+                    : row,
+                ),
+              );
+              setError("QR attendance saved on this device");
+            }}
+            embedded
+          />
+          <div className="list-stack">
+            {visibleRows
+              .filter((row) => {
+                if (
+                  screen === "missing" &&
+                  ["Present", "Excused"].includes(row.attendance_state)
+                )
+                  return false;
+                if (attendanceFilter === "all") return true;
+                if (attendanceFilter === "not-arrived")
+                  return ["Upcoming", "Unmarked"].includes(
+                    row.attendance_state,
+                  );
+                return row.attendance_state.toLowerCase() === attendanceFilter;
+              })
+              .map((row) => (
+                <article
+                  className="detail-card staff-participant-row"
+                  key={row.trainee_id}
+                >
+                  <b>{row.name}</b>
+                  <span>
+                    {row.public_id} · {row.phone}
+                  </span>
+                  <small>
+                    {row.attendance_state}
+                    {row.checked_in_at
+                      ? ` · ${new Date(row.checked_in_at).toLocaleTimeString()}`
+                      : ""}{" "}
+                    {row.source ? `· ${row.source}` : ""}
+                  </small>
+                  <div>
+                    <button
+                      className="button small"
+                      onClick={() => record(row.trainee_id)}
+                    >
+                      Present
+                    </button>
+                    {row.attendance_state !== "Excused" && (
+                      <button
+                        className="button small"
+                        onClick={() => record(row.trainee_id, "excused")}
+                      >
+                        Excused
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+          </div>
+          <button className="button primary" onClick={closeAttendance}>
+            Close and submit attendance
+          </button>
+        </>
+      )}
+      {!sessions.length && <Empty title="No assigned sessions" />}
+    </section>
+  );
+}
+
 function Simple({ title, text, button, notice }) {
   if (title === "Files") return <TrainerMaterials />;
   return (
@@ -4820,7 +6541,12 @@ function FormBuilder({
   initialKind = "test",
 }) {
   const [form, setForm] = useState(
-    editing || { title: "", kind: initialKind, instructions: "" },
+    editing || {
+      title: "",
+      kind: initialKind,
+      purpose: "legacy",
+      instructions: "",
+    },
   );
   const [selected, setSelected] = useState(editing || null);
   const [questions, setQuestions] = useState([]);
@@ -4929,6 +6655,15 @@ function FormBuilder({
           <option value="evaluation">Evaluation</option>
           <option value="feedback">Feedback</option>
         </select>
+        <select
+          value={form.purpose || "legacy"}
+          onChange={(e) => setForm({ ...form, purpose: e.target.value })}
+        >
+          <option value="legacy">Legacy assessment</option>
+          <option value="pre_test">Pre-test</option>
+          <option value="post_test">Post-test</option>
+          <option value="final_evaluation">Final evaluation</option>
+        </select>
         <textarea
           rows="2"
           placeholder="Form description"
@@ -4948,7 +6683,10 @@ function FormBuilder({
               onClick={() => open(item)}
             >
               <span>{item.title}</span>
-              <small>{item.kind}</small>
+              <small>
+                {item.purpose || item.kind} ·{" "}
+                {item.is_published ? "Published" : "Draft"}
+              </small>
             </button>
           ))
         ) : (
@@ -5151,12 +6889,20 @@ function ProgramAttendance({ program, notice }) {
       <Intro
         title="Attendance records"
         action={
-          <a
-            className="button"
-            href={`/api/programs/${program.id}/attendance.csv`}
-          >
-            Export CSV
-          </a>
+          <span className="screen-actions">
+            <a
+              className="button"
+              href={`/api/programs/${program.id}/attendance.csv`}
+            >
+              Export CSV
+            </a>
+            <button className="button" onClick={() => window.print()}>
+              Print attendance sheet
+            </button>
+            <button className="button" onClick={() => window.print()}>
+              Print missing list
+            </button>
+          </span>
         }
       />
       <div className="table">
@@ -5344,6 +7090,11 @@ function TrainerWorkspace({ initialScreen = "programs" }) {
   const [selected, setSelected] = useState(null);
   const [materials, setMaterials] = useState([]);
   const [assessments, setAssessments] = useState([]);
+  const [assessmentDraft, setAssessmentDraft] = useState({
+    title: "",
+    purpose: "pre_test",
+    instructions: "",
+  });
   const [picker, setPicker] = useState(false);
   const [files, setFiles] = useState([]);
   const [meta, setMeta] = useState({
@@ -5447,6 +7198,24 @@ function TrainerWorkspace({ initialScreen = "programs" }) {
     setFiles([]);
     await openProgram(selected);
     setNotice("Files uploaded");
+  };
+  const createTrainerAssessment = async (event) => {
+    event.preventDefault();
+    if (!selected) return;
+    const response = await fetch(
+      `/api/trainer/programs/${selected.id}/assessments`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(assessmentDraft),
+      },
+    );
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok)
+      return setNotice(body.error || "Could not create assessment");
+    setAssessments((current) => [body, ...current]);
+    setAssessmentDraft({ title: "", purpose: "pre_test", instructions: "" });
+    setNotice("Draft assessment created");
   };
   const tabs = null;
   return (
@@ -5631,7 +7400,57 @@ function TrainerWorkspace({ initialScreen = "programs" }) {
             ))}
           </div>
           {selected ? (
-            <TrainerAssessmentView assessments={assessments} />
+            <>
+              <form
+                className="detail-card profile-form"
+                onSubmit={createTrainerAssessment}
+              >
+                <h3>Create draft</h3>
+                <label>
+                  Title
+                  <input
+                    required
+                    value={assessmentDraft.title}
+                    onChange={(event) =>
+                      setAssessmentDraft({
+                        ...assessmentDraft,
+                        title: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  Purpose
+                  <select
+                    value={assessmentDraft.purpose}
+                    onChange={(event) =>
+                      setAssessmentDraft({
+                        ...assessmentDraft,
+                        purpose: event.target.value,
+                      })
+                    }
+                  >
+                    <option value="pre_test">Pre-test</option>
+                    <option value="post_test">Post-test</option>
+                    <option value="final_evaluation">Final evaluation</option>
+                  </select>
+                </label>
+                <label>
+                  Instructions
+                  <textarea
+                    value={assessmentDraft.instructions}
+                    onChange={(event) =>
+                      setAssessmentDraft({
+                        ...assessmentDraft,
+                        instructions: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+                <button className="button primary">Create draft</button>
+              </form>
+              <TrainerAssessmentView assessments={assessments} />
+            </>
           ) : (
             <Empty title="Select a program" />
           )}

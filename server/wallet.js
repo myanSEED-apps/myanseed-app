@@ -119,7 +119,12 @@ const walletTransactionSelect = `select t.id, t.amount, t.kind, t.description, t
   order by t.created_at desc, t.id desc
   limit 100`;
 
-export function registerWalletRoutes(app, { pool, requireUser, requireRole }) {
+export function registerWalletRoutes(
+  app,
+  { pool, requireUser, requireRole, requireFeature },
+) {
+  app.use("/api/wallet", requireFeature("FEATURE_WALLET"));
+  app.use("/api/admin/wallet", requireFeature("FEATURE_WALLET"));
   app.get(
     "/api/wallet",
     requireUser,
@@ -284,7 +289,7 @@ export function registerWalletRoutes(app, { pool, requireUser, requireRole }) {
         console.error("Could not transfer points:", error.message);
         res.status(500).json({ error: "Could not transfer points" });
       } finally {
-        client.release();
+        await client.release();
       }
     },
   );
@@ -337,7 +342,7 @@ export function registerWalletRoutes(app, { pool, requireUser, requireRole }) {
         console.error("Could not fund mint treasury:", error.message);
         res.status(500).json({ error: "Could not fund mint treasury" });
       } finally {
-        client.release();
+        await client.release();
       }
     },
   );
@@ -424,13 +429,14 @@ export function registerWalletRoutes(app, { pool, requireUser, requireRole }) {
         console.error("Could not mint points:", error.message);
         res.status(500).json({ error: "Could not mint points" });
       } finally {
-        client.release();
+        await client.release();
       }
     },
   );
 
   app.get(
     "/api/admin/programs/:id/payments",
+    requireFeature("FEATURE_PAYMENTS"),
     requireUser,
     requireRole("admin"),
     async (req, res) => {

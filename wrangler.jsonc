@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "myanseed-app",
+  "account_id": "d29db6c5e7b1325858762f7eaccd1fe0",
+  "main": "worker/index.js",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
+  "keep_vars": true,
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "hyperdrive": [
+    {
+      "binding": "NEON",
+      "id": "a4c6bc5755594c95a228959440d493bb",
+    },
+  ],
+  "vars": {
+    "MYANSEED_RUNTIME": "worker",
+    "AWS_REGION": "ap-southeast-1",
+    "AWS_ENDPOINT_URL_S3": "https://br-round-mountain-birw4njw.storage.c-5.ap-southeast-1.aws.neon.tech/",
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+  },
+}

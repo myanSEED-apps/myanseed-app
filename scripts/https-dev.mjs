@@ -59,7 +59,7 @@ try {
   await writeFile(keyPath, await readFile(keyPath), { mode: 0o600 });
 }
 
-const api = spawn(process.execPath, ["server.js"], {
+const api = spawn(process.execPath, ["server/start.js"], {
   cwd: root,
   stdio: "inherit",
   env: process.env,

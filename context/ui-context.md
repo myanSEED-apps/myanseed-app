@@ -1,5 +1,65 @@
 # UI context
 
+## Session attendance signature sheets
+
+The Attendance screen lets the coordinator select a session and print its roster sheet. The sheet uses that session title, enrolled participants and blank signature cells; its QR opens the saved scan-upload section.
+
+## Signature sheets
+
+Session Attendance opens a signature-sheet generator and previous-sheet list for the selected session. A standalone coordinator page prints landscape pages with the logo, session title, optional date and upload QR above the table. Enrolled participant name, phone, email, age, education and position/organization are prefilled; Sign is blank. Mobile users can upload photos or a combined PDF below the preview. See [current behavior](current-state.md#slice-00185--move-signature-sheets-to-session-attendance).
+
+[Slice 0.0.183](current-state.md#slice-00183--put-analytics-and-exports-in-reports) keeps the dashboard and CSV/Excel actions on Reports and removes analytics cards from Applications.
+
+[Slice 0.0.182](current-state.md#slice-00182--remove-duplicate-chart-and-complete-application-export) keeps a single seven-day application bar chart and includes all submitted registration answers in the application CSV.
+
+[Slice 0.0.181](current-state.md#slice-00181--report-demographics-dashboard-and-trainee-withdrawal) moves demographic analytics into Reports, removes the generic application-status pie from Applications, and shows a responsive gender donut plus categorized horizontal bars. Pending applications in Explore expose a Withdraw action.
+
+[Slice 0.0.180](current-state.md#slice-00180--expanded-registration-analytics) adds a status pie with a labeled legend and a seven-day application column chart, alongside status bars and the submission line chart.
+
+[Slice 0.0.179](current-state.md#slice-00179--edit-questions-in-place) inserts the inline edit card below the question being edited and uses a vertical three-dot reorder handle.
+
+[Slice 0.0.178](current-state.md#slice-00178--json-defaults-and-inline-registration-setup) keeps the question editor below its list, puts Publish last, uses separate fields for answer options, and places program cover art under a white left fade in the banner.
+
+[Slice 0.0.177](current-state.md#slice-00177--inline-registration-editor-json-defaults-and-accepted-programs) keeps the question editor inline under its list with Publish below it, shows the program cover behind a left white fade in the banner, and excludes pending/rejected items from My programs.
+
+[Slice 0.0.176](current-state.md#slice-00176--registration-question-drawer-and-choice-options) edits questions in a right-side drawer over a dimmed backdrop. Choice questions have separate option fields and Add option/remove controls.
+
+[Slice 0.0.175](current-state.md#slice-00175--use-registration-questions-from-explore-apply) shows published registration questions in the Explore Apply modal, with a bounded scroll area for long forms and visible loading/error states.
+
+[Slice 0.0.174](current-state.md#slice-00174--show-uploaded-resources-as-previewable-cards) displays admin resources as two-column desktop cards with Preview and Download actions, stacking to one column on narrow screens.
+
+[Slice 0.0.173](current-state.md#slice-00173--hide-the-quick-dock-at-desktop-widths) keeps the fixed quick-navigation dock mobile-only; desktop uses the retractable sidebar.
+
+[Slice 0.0.171](current-state.md#slice-00171--keep-the-quick-dock-on-compact-screens) keeps the horizontal quick-navigation dock on compact screens and hides it on desktop, where the retractable sidebar is used.
+
+[Slice 0.0.170](current-state.md#slice-00170--hamburger-controlled-retractable-sidebar) adds a header hamburger control that retracts the desktop sidebar and restores it; at compact widths it opens the sliding drawer.
+
+[Slice 0.0.169](current-state.md#slice-00169--default-registration-form-and-draggable-mobile-navigation) keeps the compact role-aware dock horizontally scrollable with touch and mouse drag, centers the active item, suppresses accidental clicks after a drag, and shows edge fades only when scrollable content exists in that direction.
+
+[Slice 0.0.168](current-state.md#slice-00168--logo-watermark-profile-fit-and-mobile-dock) places a subtle logo watermark behind app content, keeps profile fields inside their desktop/mobile grid columns, and provides a fixed role-aware navigation dock on compact screens alongside the slide-out menu.
+
+[Slice 0.0.167](current-state.md#slice-00167--shared-empty-states-across-data-screens) uses a shared pale-mint empty-state panel with a forest-green inbox icon, heading, short explanation, and optional primary action. Compact table states keep reduced height.
+
+[Slice 0.0.165](current-state.md#slice-00165--role-authorized-resource-previews) adds Preview and Download actions to resource rows. Browser-readable PDFs, images, and text open in a modal; other file types offer a download fallback.
+
+[Slice 0.0.164](current-state.md#slice-00164--solid-green-drawer-and-mint-workflow-cards) uses a solid forest-green sidebar with a sliding mobile drawer. Admin workflow artwork uses a shared solid pale-mint fill instead of gradient fills.
+
+[Slice 0.0.163](current-state.md#slice-00163--myanseed-mint-and-forest-green-branding) uses the supplied MyanSeed logo, pale mint surfaces, sage borders, and a mint-to-forest sidebar gradient. Forest green identifies primary actions. Browser rendering remains unverified.
+
+[Slice 0.0.162](current-state.md#slice-00162--hover-only-navigation-highlights) keeps workflow cards and action controls neutral at rest, applying green border emphasis only on hover.
+
+[Slice 0.0.161](current-state.md#slice-00161--refined-admin-card-and-navigation-styling) tightens card corners, uses a yellow first card with green highlight borders, gives the banner a pale green-yellow treatment, and places New program below the sidebar program list.
+
+[Slice 0.0.160](current-state.md#slice-00160--workflow-card-color-system) assigns red, blue, green and orange gradient artwork to the four workflow cards. The pale green admin banner remains the neutral context surface.
+
+[Slice 0.0.159](current-state.md#slice-00159--program-deletion-confirmation-and-navigation-action) keeps New program in the left Programs navigation, removes it from the main program banner, and uses a pale green banner surface. Destructive deletion presents the related-record cleanup action only after the API reports dependencies.
+
+[Slice 0.0.158](current-state.md#slice-00158--registration-review-and-insights) uses four equal cards in two columns, a green-to-yellow program banner, gradient outlines and stacked mobile shortcuts. Program-specific colors supersede the earlier monochrome direction here. Narrow applicant tables stack rows for inline review.
+
+[Slice 0.0.157](current-state.md#slice-00157--roster-and-program-cleanup) removes the workflow arrows. Roster groups search, count and export/print controls above the table. Completion pairs the percentage fields and aligns each checkbox with its label. Resources uses an upload row above the file list. Controls wrap or stack on smaller screens.
+
+In [Slice 0.0.156](current-state.md#slice-00156--group-program-workflows), the admin workspace emphasizes Applications with a full-width dark card and pending count. Other groups use a two-column grid that collapses on phones. A mobile program selector replaces the sidebar list. Registration uses compact field rows, wrapping question actions and stacked controls on smaller screens.
+
 ## Implemented UI
 
 The first prototype implements a responsive role-based shell in `src/main.jsx`, `src/styles.css`, and `src/brand.css`. It uses black-and-white panels, borders, tables, forms, tags, compact navigation, and mobile navigation. Visible copy is intentionally short: one-word navigation labels where clear, short headings, and brief status text. The database status banner and signed-in email chip are hidden from the main layout. Generated shadcn/ui component files are not present; the current controls are local React/CSS equivalents.

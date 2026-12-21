@@ -24,11 +24,19 @@ As admin, I can maintain program title, description, eligibility, learning objec
 
 ### US-05 — Apply and withdraw
 
-As a signed-in trainee, I can submit a program application during its application window, reusing my profile and entering my reason for joining. I can withdraw a pending application. Proposal: keep one application thread per trainee/program and append submission revisions, rather than creating duplicate active applications.
+As a signed-in trainee, I can submit a program application during its application window, reusing my profile and entering my reason for joining. From Explore, I can withdraw my own pending application; approved, rejected, and already withdrawn applications cannot use this action. Proposal: keep one application thread per trainee/program and append submission revisions, rather than creating duplicate active applications.
+
+The Explore Apply flow displays the program's published registration questions. If a published program has no custom registration form, the system supplies a default form asking Gender, Organization, optional Position, Expertise, Age, Full name, Viber phone, Email, Telegram username, and Interested in .... Gender is a single-choice question with separate Male and Female options. Admins can add and remove choice options individually.
+
+My programs lists approved or accepted programs and excludes pending, rejected, and withdrawn applications.
 
 ### US-06 — Review and resubmit
 
 As admin, I can approve or reject an application. Rejection requires a reason. As a rejected trainee, I can edit and resubmit; admin can inspect prior submissions and rejection reasons. New submissions remain subject to application dates. Any exception for resubmission after the closing date needs an explicit decision.
+
+In Reports, admin can review program application totals and a professional demographic dashboard: gender distribution and response counts for organization, position, expertise, age, interests, and other registration questions. Organization counts can use profile organization when the registration answer is unavailable. Registration charts use each applicant's latest submission and omit withdrawn applications. Admin can download the complete application dataset as CSV or Excel, with standard applicant fields and a column for every registration question in the submitted form versions, populated from each applicant's latest submission. The Applications screen focuses on reviewing submissions without dashboard charts.
+
+Coordinators can generate a session attendance sheet populated with participants enrolled in that session’s program, leaving space for handwritten signatures. Its header uses the session title and an optional chosen date. A QR on the sheet opens a coordinator-authenticated upload page to store signed scans against that generated session sheet.
 
 ### US-07 — Reserve and accept a place
 
@@ -91,7 +99,6 @@ Feedback is named and can target a session or an entire program. Session feedbac
 ### US-20 — Review program-wide assessment results
 
 As admin, I can select a program and review all program trainees, their submitted and graded assessment counts and marks, plus overall submission and average-score summaries. Trainees without submissions remain visible.
-
 
 ### US-18 — Export records
 

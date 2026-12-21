@@ -6,23 +6,27 @@ import {
   CalendarDays,
   CheckCircle2,
   ClipboardList,
+  Download,
+  Eye,
   FileText,
   LayoutDashboard,
+  Inbox,
   Menu,
   MoreHorizontal,
+  MoreVertical,
   UserRound,
   Users,
   Settings,
   X,
-  Wallet as WalletIcon,
 } from "lucide-react";
 import "./styles.css";
 import "./brand.css";
 import QRCode from "qrcode";
+import ReportDashboard from "./ReportDashboard.jsx";
+import SignatureSheets, { SignatureSheetPage } from "./SignatureSheets.jsx";
 import QrLogin from "./QrLogin.jsx";
 import AttendanceScanner from "./AttendanceScanner.jsx";
 import ProfileQrs from "./ProfileQrs.jsx";
-import ReusablePaidProgramPayment from "./wallet/PaidProgramPayment.jsx";
 import {
   cacheOfflineSession,
   clearExpiredOfflineData,
@@ -106,6 +110,10 @@ const roles = {
   staff: "Staff",
   trainee: "Trainee",
 };
+const isDesktopViewport = () =>
+  typeof window.matchMedia === "function"
+    ? window.matchMedia("(min-width: 851px)").matches
+    : window.innerWidth > 850;
 const nav = {
   admin: [
     ["admin-program", "Programs", BookOpen],
@@ -132,29 +140,148 @@ const nav = {
     ["profile", "Profile", UserRound],
   ],
 };
-const adminProgramNav = [
-  ["admin-applications", "Applications", ClipboardList],
-  ["admin-registration", "Registration", ClipboardList],
-  ["admin-participants", "Participants", Users],
-  ["admin-sessions", "Sessions", CalendarDays],
-  ["admin-trainers", "Trainers", Users],
-  ["admin-resources", "Resources", FileText],
-  ["admin-assessments", "Assessments", ClipboardList],
-  ["admin-attendance", "Attendance", CheckCircle2],
-  ["admin-wallet-payment", "Payment", WalletIcon],
+const programGroups = [
+  [
+    "Applications",
+    ClipboardList,
+    [
+      ["applications", "Applicants"],
+      ["registration", "Registration form"],
+    ],
+  ],
+  [
+    "Participants",
+    Users,
+    [
+      ["participants", "Roster"],
+      ["completion", "Completion"],
+    ],
+  ],
+  [
+    "Sessions",
+    CalendarDays,
+    [
+      ["sessions", "Schedule"],
+      ["trainers", "Trainers"],
+      ["attendance", "Attendance"],
+    ],
+  ],
+  [
+    "Learning",
+    BookOpen,
+    [
+      ["resources", "Resources"],
+      ["assessments", "Assessments"],
+    ],
+  ],
 ];
+
+function ScrollableNav({ children, activeKey }) {
+  const scrollerRef = useRef(null);
+  const dragRef = useRef(null);
+  const suppressClickRef = useRef(false);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  const updateEdges = () => {
+    const element = scrollerRef.current;
+    if (!element) return;
+    setEdges({
+      left: element.scrollLeft > 2,
+      right: element.scrollLeft + element.clientWidth < element.scrollWidth - 2,
+    });
+  };
+
+  useEffect(() => {
+    const element = scrollerRef.current;
+    if (!element) return undefined;
+    updateEdges();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(updateEdges);
+    observer.observe(element);
+    observer.observe(element.firstElementChild || element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const element = scrollerRef.current;
+    const active = element && element.querySelector('[aria-current="page"]');
+    if (!element || !active) return;
+    const target =
+      active.offsetLeft - (element.clientWidth - active.offsetWidth) / 2;
+    if (typeof element.scrollTo === "function") {
+      element.scrollTo({ left: target, behavior: "smooth" });
+    } else {
+      element.scrollLeft = target;
+    }
+  }, [activeKey]);
+
+  return (
+    <div
+      className={
+        "mobile-dock" +
+        (edges.left ? " has-left-overflow" : "") +
+        (edges.right ? " has-right-overflow" : "")
+      }
+    >
+      <nav
+        ref={scrollerRef}
+        className="mobile-dock-scroller"
+        aria-label="Quick navigation"
+        onScroll={updateEdges}
+        onPointerDown={(event) => {
+          if (event.pointerType !== "mouse" || event.button !== 0) return;
+          dragRef.current = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startScroll: event.currentTarget.scrollLeft,
+            moved: false,
+          };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          if (!dragRef.current || dragRef.current.pointerId !== event.pointerId)
+            return;
+          const delta = event.clientX - dragRef.current.startX;
+          if (Math.abs(delta) > 4) dragRef.current.moved = true;
+          if (dragRef.current.moved)
+            event.currentTarget.scrollLeft =
+              dragRef.current.startScroll - delta;
+        }}
+        onPointerUp={() => {
+          if (dragRef.current?.moved) {
+            suppressClickRef.current = true;
+            window.setTimeout(() => {
+              suppressClickRef.current = false;
+            }, 0);
+          }
+          dragRef.current = null;
+        }}
+        onPointerCancel={() => {
+          dragRef.current = null;
+        }}
+        onClickCapture={(event) => {
+          if (!suppressClickRef.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+          suppressClickRef.current = false;
+        }}
+      >
+        {children}
+      </nav>
+    </div>
+  );
+}
 
 function getData() {
   return { ...initial, programs: [], applications: [] };
 }
-function App() {
+export function App() {
   const [account, setAccount] = useState(null);
   const [role, setRole] = useState("admin");
-  const [page, setPage] = useState("admin-applications");
+  const [page, setPage] = useState("admin-program");
   const [trainerScreen, setTrainerScreen] = useState("programs");
   const [route, setRoute] = useState(window.location.pathname);
-  const [open, setOpen] = useState(false);
-  const [programNavOpen, setProgramNavOpen] = useState(true);
+  const [open, setOpen] = useState(isDesktopViewport);
   const [openProgramId, setOpenProgramId] = useState(null);
   const [data, setData] = useState(getData);
   const [notice, setNotice] = useState("");
@@ -162,13 +289,16 @@ function App() {
   const [connectionState, setConnectionState] = useState("offline");
   const [pendingSync, setPendingSync] = useState(0);
   const [resetRequestCount, setResetRequestCount] = useState(0);
-  const [features, setFeatures] = useState({
-    FEATURE_WALLET: false,
-    FEATURE_PAYMENTS: false,
-    FEATURE_POINTS: false,
-  });
+  const [newProgramRequested, setNewProgramRequested] = useState(false);
   const registrationProgramId =
     route.match(/^\/programs\/([^/]+)\/register$/)?.[1] || null;
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return undefined;
+    const media = window.matchMedia("(min-width: 851px)");
+    const syncSidebar = (event) => setOpen(event.matches);
+    media.addEventListener?.("change", syncSidebar);
+    return () => media.removeEventListener?.("change", syncSidebar);
+  }, []);
   useEffect(() => {
     const refreshConnection = async () => {
       const pending = await pendingAttendanceCount().catch(() => 0);
@@ -195,16 +325,46 @@ function App() {
     };
   }, []);
   useEffect(() => {
-    fetch("/api/config/features")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((value) => value && setFeatures(value))
-      .catch(() => {});
-  }, []);
-  useEffect(() => {
     const onPop = () => setRoute(window.location.pathname);
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+  const programRoute = route.match(
+    /^\/admin\/programs\/([^/]+)(?:\/([^/]+))?\/?$/,
+  );
+  const lastProgram = useRef(null);
+  const selectedProgram = programRoute
+    ? data.programs.find((p) => String(p.id) === programRoute[1])
+    : data.programs.find((p) => p.id === lastProgram.current) ||
+      data.programs[0];
+  useEffect(() => {
+    if (account?.role !== "admin") lastProgram.current = null;
+    else if (selectedProgram) lastProgram.current = selectedProgram.id;
+  }, [account, selectedProgram]);
+  const legacyTask = route.match(/^\/admin\/(?:admin-)?([^/]+)\/?$/)?.[1];
+  const section = programRoute?.[2] ?? legacyTask;
+  const group = programGroups.find(([, , items]) =>
+    items.some(([id]) => id === section),
+  );
+  function navigateProgram(id, task) {
+    const path = id
+      ? "/admin/programs/" + id + (task ? "/" + task : "")
+      : "/admin/programs";
+    if (path !== route) window.history.pushState({}, "", path);
+    setRoute(path);
+    setPage("admin-program");
+    setOpen(isDesktopViewport());
+    setNotice("");
+  }
+  useEffect(() => {
+    if (account?.role !== "admin") return;
+    const destination = route.split("/")[2];
+    setPage(
+      ["reports", "settings"].includes(destination)
+        ? destination
+        : "admin-program",
+    );
+  }, [account?.role, route]);
   useEffect(() => {
     if (account?.role !== "admin") {
       setResetRequestCount(0);
@@ -245,7 +405,7 @@ function App() {
                 ? "sessions"
                 : current.role === "staff"
                   ? "staff-today"
-                  : "admin-applications",
+                  : "admin-program",
         );
       })
       .catch(() => setApiOnline(false));
@@ -324,13 +484,8 @@ function App() {
     setData(next);
     localStorage.setItem("myanseed-demo-data", JSON.stringify(next));
   };
-  // Wallet is not a trainee destination. Financial APIs remain available only
-  // to the server/admin flows that use them.
-  const links = nav[role].filter(([id]) => id !== "wallet");
-  const current =
-    links.find((x) => x[0] === page) ||
-    (role === "admin" && adminProgramNav.find((x) => x[0] === page)) ||
-    links[0];
+  const links = nav[role];
+  const current = links.find((x) => x[0] === page) || links[0];
   const go = (p) => {
     if (role === "trainer" && p.startsWith("trainer-")) {
       const screen = p.replace("trainer-", "");
@@ -352,15 +507,13 @@ function App() {
                 ? "explore"
                 : p === "my-programs"
                   ? "my-programs"
-                  : p === "wallet"
-                    ? "wallet"
-                    : p;
+                  : p;
       const path = `/${role}/${label}`;
       window.history.pushState({}, "", path);
       setRoute(path);
     }
     setOpenProgramId(null);
-    setOpen(false);
+    setOpen(isDesktopViewport());
     setNotice("");
   };
   const openProgram = (program) => {
@@ -372,7 +525,7 @@ function App() {
     }
     setOpenProgramId(program.id);
     setPage("my-programs");
-    setOpen(false);
+    setOpen(isDesktopViewport());
     setNotice("");
   };
   if (!account)
@@ -390,16 +543,34 @@ function App() {
                   ? "sessions"
                   : current.role === "staff"
                     ? "staff-today"
-                    : "admin-applications",
+                    : "admin-program",
           );
           setApiOnline(true);
         }}
       />
     );
+  const signatureSheetId = route.match(
+    /^\/admin\/signature-sheets\/([^/]+)$/,
+  )?.[1];
+  if (signatureSheetId)
+    return (
+      <SignatureSheetPage
+        sheetId={signatureSheetId}
+        allowed={account.role === "admin"}
+      />
+    );
   return (
-    <div className={`app ${role}-app`}>
-      <aside className={open ? "sidebar open" : "sidebar"}>
-        <div className="brand-text">Training Management System</div>
+    <div className={`app ${role}-app${open ? "" : " sidebar-collapsed"}`}>
+      <aside
+        id="primary-navigation"
+        className={open ? "sidebar open" : "sidebar"}
+      >
+        <div className="brand-text">
+          <img
+            src="/myanseed-logo.png"
+            alt="MyanSeed Agri-Business Consulting"
+          />
+        </div>
         <div className="role-label">
           ROLE<strong className="role-name">{roles[role]}</strong>
         </div>
@@ -421,11 +592,8 @@ function App() {
                 }
                 onClick={() =>
                   id === "admin-program"
-                    ? setProgramNavOpen((current) => !current)
+                    ? navigateProgram(selectedProgram?.id)
                     : go(id)
-                }
-                aria-expanded={
-                  id === "admin-program" ? programNavOpen : undefined
                 }
               >
                 <span className="nav-icon-wrap">
@@ -438,26 +606,31 @@ function App() {
                 </span>
                 {label}
               </button>
-              {id === "admin-program" && programNavOpen && (
-                <div className="admin-program-subnav">
-                  {adminProgramNav
-                    .filter(
-                      ([subId]) =>
-                        features.FEATURE_PAYMENTS ||
-                        subId !== "admin-wallet-payment",
-                    )
-                    .map(([subId, subLabel, SubIcon]) => (
-                      <button
-                        className={page === subId ? "active" : ""}
-                        key={subId}
-                        onClick={() => go(subId)}
-                      >
-                        <span className="nav-icon-wrap">
-                          <SubIcon size={17} />
-                        </span>
-                        {subLabel}
-                      </button>
-                    ))}
+              {id === "admin-program" && (
+                <div className="admin-program-picker" aria-label="Programs">
+                  {data.programs.map((program) => (
+                    <button
+                      className={
+                        page === "admin-program" &&
+                        selectedProgram?.id === program.id
+                          ? "active"
+                          : ""
+                      }
+                      key={program.id}
+                      onClick={() => navigateProgram(program.id)}
+                    >
+                      {program.title}
+                    </button>
+                  ))}
+                  <button
+                    className="admin-new-program-button"
+                    onClick={() => {
+                      setNewProgramRequested(true);
+                      navigateProgram();
+                    }}
+                  >
+                    + New program
+                  </button>
                 </div>
               )}
             </React.Fragment>
@@ -478,7 +651,7 @@ function App() {
           >
             Sign out
           </button>
-          <small className="slice-version">Slice 0.0.154</small>
+          <small className="slice-version">Slice 0.0.186</small>
         </div>
       </aside>
       {open && (
@@ -488,12 +661,42 @@ function App() {
           aria-label="Close menu"
         />
       )}
+      <ScrollableNav activeKey={page + ":" + trainerScreen}>
+        {links.map(([id, label, Icon]) => {
+          const active =
+            id === "admin-program"
+              ? page.startsWith("admin-")
+              : page === id ||
+                (role === "trainer" &&
+                  id.startsWith("trainer-") &&
+                  trainerScreen === id.replace("trainer-", ""));
+          return (
+            <button
+              aria-current={active ? "page" : undefined}
+              className={active ? "active" : ""}
+              key={id}
+              onClick={() => {
+                if (id === "admin-program")
+                  navigateProgram(selectedProgram?.id);
+                else go(id);
+                setOpen(isDesktopViewport());
+              }}
+              title={label}
+            >
+              <Icon aria-hidden="true" size={19} />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </ScrollableNav>
       <main>
         <header>
           <button
             className="mobile-menu"
-            onClick={() => setOpen(true)}
-            aria-label="Open menu"
+            onClick={() => setOpen((current) => !current)}
+            aria-label={open ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={open}
+            aria-controls="primary-navigation"
           >
             <Menu size={19} />
           </button>
@@ -537,48 +740,39 @@ function App() {
           {page === "registration" && registrationProgramId && (
             <RegistrationExperience programId={registrationProgramId} />
           )}
-          {page === "programs" && (
+          {role === "admin" &&
+            page === "admin-program" &&
+            data.programs.length > 0 && (
+              <select
+                className="mobile-program-picker"
+                aria-label="Program"
+                value={selectedProgram?.id ?? ""}
+                onChange={(e) => navigateProgram(e.target.value)}
+              >
+                {!selectedProgram && (
+                  <option disabled value="">
+                    Select program
+                  </option>
+                )}
+                {data.programs.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title}
+                  </option>
+                ))}
+              </select>
+            )}
+          {role === "admin" && page === "admin-program" && (
             <Programs
               data={data}
               set={set}
               notice={setNotice}
-              apiOnline={apiOnline}
-            />
-          )}
-          {page === "admin-applications" && (
-            <AdminProgramSection
-              data={data}
-              set={set}
-              notice={setNotice}
-              section="applications"
-              title="Applications"
-            />
-          )}
-          {page === "admin-registration" && (
-            <AdminProgramSection
-              data={data}
-              set={set}
-              notice={setNotice}
-              section="registration"
-              title="Registration"
-            />
-          )}
-          {page === "admin-participants" && (
-            <AdminProgramSection
-              data={data}
-              set={set}
-              notice={setNotice}
-              section="participants"
-              title="Participants"
-            />
-          )}
-          {page === "admin-sessions" && (
-            <AdminProgramSection
-              data={data}
-              set={set}
-              notice={setNotice}
-              section="sessions"
-              title="Sessions"
+              selected={selectedProgram}
+              group={group}
+              tab={group ? section : "menu"}
+              navigate={navigateProgram}
+              missing={!!programRoute && !selectedProgram}
+              newProgramRequested={newProgramRequested}
+              clearNewProgramRequest={() => setNewProgramRequested(false)}
             />
           )}
           {page === "applications" && (
@@ -602,54 +796,6 @@ function App() {
           {page === "admin-trainees" && (
             <People role="trainee" notice={setNotice} />
           )}
-          {page === "admin-trainers" && (
-            <AdminProgramSection
-              data={data}
-              set={set}
-              notice={setNotice}
-              section="trainers"
-              title="Trainers"
-            />
-          )}
-          {page === "admin-resources" && (
-            <AdminProgramSection
-              data={data}
-              set={set}
-              notice={setNotice}
-              section="resources"
-              title="Resources"
-            />
-          )}
-          {page === "admin-assessments" && (
-            <AdminProgramSection
-              data={data}
-              set={set}
-              notice={setNotice}
-              section="assessments"
-              title="Assessments"
-            />
-          )}
-          {page === "admin-attendance" && (
-            <AdminProgramSection
-              data={data}
-              set={set}
-              notice={setNotice}
-              section="attendance"
-              title="Attendance"
-            />
-          )}
-          {page === "admin-wallet-payment" && (
-            <>
-              <AdminWallet notice={setNotice} />
-              <AdminProgramSection
-                data={data}
-                set={set}
-                notice={setNotice}
-                section="payment"
-                title="Payment"
-              />
-            </>
-          )}
           {page === "reports" && <Reports data={data} />}
           {page === "settings" && (
             <AdminSettings account={account} notice={setNotice} />
@@ -668,6 +814,7 @@ function App() {
           {page === "browse" && (
             <Browse
               data={data}
+              set={set}
               account={account}
               notice={setNotice}
               go={go}
@@ -816,150 +963,6 @@ function Intro({ title, action }) {
     </div>
   );
 }
-function AdminPaidPoints() {
-  const [summary, setSummary] = useState({
-    pointsCollectedFromPaidPrograms: 0,
-    paidPaymentCount: 0,
-  });
-  useEffect(() => {
-    fetch("/api/admin/wallet/summary")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((body) => {
-        if (body)
-          setSummary({
-            pointsCollectedFromPaidPrograms:
-              Number(body.pointsCollectedFromPaidPrograms) || 0,
-            paidPaymentCount: Number(body.paidPaymentCount) || 0,
-          });
-      })
-      .catch(() => {});
-  }, []);
-  return (
-    <div className="stat">
-      <span>Paid points</span>
-      <b>{summary.pointsCollectedFromPaidPrograms}</b>
-      <small>{summary.paidPaymentCount} payments</small>
-    </div>
-  );
-}
-function AdminWallet({ notice }) {
-  const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [mintOpen, setMintOpen] = useState(false);
-  const [mintAmount, setMintAmount] = useState("");
-  const [showBalance, setShowBalance] = useState(true);
-  const load = () => {
-    setLoading(true);
-    fetch("/api/admin/wallet/summary")
-      .then((response) => (response.ok ? response.json() : null))
-      .then(setSummary)
-      .catch(() => setSummary(null))
-      .finally(() => setLoading(false));
-  };
-  useEffect(load, []);
-  const mint = async (event) => {
-    event.preventDefault();
-    const amount = Number(mintAmount);
-    if (!amount || amount <= 0)
-      return notice("Enter a whole number of points greater than zero.");
-    const response = await fetch("/api/admin/wallet/fund", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        amount,
-        note: "Seed treasury funding",
-      }),
-    });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) return notice(body.error || "Could not mint points");
-    setMintOpen(false);
-    setMintAmount("");
-    notice(`Added ${amount.toLocaleString()} points to the seed mint balance.`);
-    load();
-  };
-  const treasury = Number(summary?.adminMintTreasury || 0);
-  return (
-    <>
-      <Intro
-        title="Admin wallet"
-        action={
-          <button className="button" onClick={load} disabled={loading}>
-            Refresh
-          </button>
-        }
-      />
-      <section className="admin-wallet-grid">
-        <div className="detail-card admin-wallet-treasury">
-          <div className="between">
-            <small>Seed mint balance</small>
-            <span className="row-actions">
-              <button
-                className="button small"
-                onClick={() => setShowBalance(!showBalance)}
-              >
-                {showBalance ? "Hide" : "Show"}
-              </button>
-              <button
-                className="button small primary"
-                onClick={() => setMintOpen(true)}
-              >
-                Mint
-              </button>
-            </span>
-          </div>
-          <strong>
-            {loading ? "—" : showBalance ? treasury.toLocaleString() : "••••••"}
-          </strong>
-          <span>points remaining</span>
-          <p>
-            Temporary seeded source for restoring trainee points. Future API
-            funding will replace this balance.
-          </p>
-        </div>
-        <div className="detail-card admin-wallet-stat">
-          <small>Points minted</small>
-          <strong>
-            {loading
-              ? "—"
-              : Number(summary?.totalPointsMinted || 0).toLocaleString()}
-          </strong>
-          <span>points sent to trainees</span>
-        </div>
-      </section>
-      {mintOpen && (
-        <div className="modal-backdrop">
-          <form className="modal-card" onSubmit={mint}>
-            <button
-              type="button"
-              className="modal-close"
-              onClick={() => setMintOpen(false)}
-              aria-label="Close"
-            >
-              <X size={16} />
-            </button>
-            <h3>Fund seed mint balance</h3>
-            <label>
-              Points
-              <input
-                type="number"
-                min="1"
-                step="1"
-                value={mintAmount}
-                onChange={(e) => setMintAmount(e.target.value)}
-                required
-              />
-            </label>
-            <p className="form-note">
-              Temporary funding is recorded in the wallet ledger. A future Web3
-              provider can replace this source.
-            </p>
-            <button className="button primary">Add to seed balance</button>
-          </form>
-        </div>
-      )}
-    </>
-  );
-}
 function Overview({ role, data, go, openProgram }) {
   const stats =
     role === "admin"
@@ -1026,7 +1029,6 @@ function Overview({ role, data, go, openProgram }) {
             <small>Now</small>
           </div>
         ))}
-        {role === "admin" && <AdminPaidPoints />}
       </div>
       <section>
         <div className="section-title">
@@ -1091,37 +1093,41 @@ function Overview({ role, data, go, openProgram }) {
           </>
         ) : (
           <div className="table">
-            <SessionRows rows={data.sessions.slice(0, 2)} />
+            {data.sessions.length ? (
+              <SessionRows rows={data.sessions.slice(0, 2)} />
+            ) : (
+              <Empty
+                title="No sessions yet"
+                text="Your upcoming sessions will appear here once they are assigned."
+              />
+            )}
           </div>
         )}
       </section>
     </>
   );
 }
-function AdminProgramSection({ data, set, notice, section, title }) {
-  return (
-    <Programs
-      data={data}
-      set={set}
-      notice={notice}
-      section={section}
-      title={title}
-    />
-  );
-}
-
-function Programs({ data, set, notice, section = null, title = "Programs" }) {
-  const [selected, setSelected] = useState(null);
+function Programs({
+  data,
+  set,
+  notice,
+  selected,
+  group,
+  tab,
+  navigate,
+  missing,
+  newProgramRequested,
+  clearNewProgramRequest,
+}) {
   const [editing, setEditing] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [cover, setCover] = useState(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     title: "",
     description: "",
     status: "published",
-    programType: "free",
-    pricePoints: 0,
   });
   const open = (program) => {
     setEditing(program || { id: null });
@@ -1130,24 +1136,19 @@ function Programs({ data, set, notice, section = null, title = "Programs" }) {
       title: program?.title || "",
       description: program?.description || "",
       status: (program?.status || "Draft").toLowerCase(),
-      programType: program?.program_type === "paid" ? "paid" : "free",
-      pricePoints: Number(program?.price_points || 0),
     });
   };
+  useEffect(() => {
+    if (newProgramRequested) {
+      open();
+      clearNewProgramRequest();
+    }
+  }, [newProgramRequested]);
   const save = async (e) => {
     e.preventDefault();
     if (saving) return;
     setSaving(true);
-    const programType = form.programType === "paid" ? "paid" : "free";
-    const pricePoints =
-      programType === "paid"
-        ? Math.max(0, Math.floor(Number(form.pricePoints) || 0))
-        : 0;
-    if (programType === "paid" && pricePoints <= 0) {
-      setSaving(false);
-      return notice("Paid programs need a points price greater than zero");
-    }
-    const payload = { ...form, programType, pricePoints };
+    const payload = form;
     const response = await fetch(
       editing.id ? `/api/programs/${editing.id}` : "/api/programs",
       {
@@ -1188,55 +1189,84 @@ function Programs({ data, set, notice, section = null, title = "Programs" }) {
     setSaving(false);
     notice("Saved");
   };
-  const remove = async () => {
-    const response = await fetch(`/api/programs/${editing.id}`, {
-      method: "DELETE",
-    });
+  const remove = async (removeRelated = false) => {
+    const response = await fetch(
+      `/api/programs/${editing.id}${removeRelated ? "?removeRelated=true" : ""}`,
+      {
+        method: "DELETE",
+      },
+    );
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) return notice(body.error || "Could not delete program");
+    if (!response.ok) {
+      if (response.status === 409)
+        return setDeleteError(body.error || "Could not delete program");
+      return notice(body.error || "Could not delete program");
+    }
     set({
       ...data,
       programs: data.programs.filter((item) => item.id !== editing.id),
     });
     setEditing(null);
     setDeleteConfirm(false);
+    navigate();
     notice("Program deleted");
   };
-  if (selected)
-    return (
-      <ProgramAdmin
-        program={selected}
-        data={data}
-        set={set}
-        notice={notice}
-        back={() => setSelected(null)}
-        initialTab={section}
-      />
-    );
   return (
     <>
-      <Intro
-        title={title}
-        action={
-          !section && (
-            <button className="button primary" onClick={() => open()}>
-              New
-            </button>
-          )
-        }
-      />
-      {section === "applications" && (
-        <section className="admin-action-card">
+      {tab === "menu" && (
+        <div
+          className="program-heading"
+          style={
+            selected?.cover_file_key
+              ? {
+                  backgroundImage: `linear-gradient(90deg, rgba(250, 255, 250, 0.98) 0%, rgba(250, 255, 250, 0.9) 42%, rgba(250, 255, 250, 0.64) 76%, rgba(250, 255, 250, 0.52) 100%), url("/api/programs/${selected.id}/cover")`,
+                  backgroundSize: "cover",
+                  backgroundPosition: "center",
+                }
+              : undefined
+          }
+        >
+          <h2>
+            {selected?.title || (missing ? "Program unavailable" : "Programs")}
+          </h2>
           <div>
-            <h3>Create a program</h3>
-            <p>Add a new training program before managing its applications.</p>
+            {selected && (
+              <button className="button" onClick={() => open(selected)}>
+                Edit program
+              </button>
+            )}
           </div>
-          <button className="button primary" onClick={() => open()}>
-            New program
-          </button>
-        </section>
+        </div>
       )}
-      {section === "trainers" && <AdminTrainerCreateCard notice={notice} />}
+      {selected && (
+        <ProgramAdmin
+          key={selected.id}
+          program={selected}
+          data={data}
+          set={set}
+          notice={notice}
+          tab={tab}
+          group={group}
+          setTab={(task) => navigate(selected.id, task)}
+        />
+      )}
+      {!selected && !missing && tab === "menu" && !data.programs.length && (
+        <Empty
+          title="No programs yet"
+          text="Create your first program to start organizing applications, sessions, and learning materials."
+          actionLabel="Create program"
+          onAction={() => open()}
+        />
+      )}
+      {!selected && missing && tab === "menu" && (
+        <Empty
+          title="Program unavailable"
+          text="This program may have been removed or is no longer available to your account."
+          actionLabel="View programs"
+          onAction={() => navigate()}
+        />
+      )}
+
       {editing && (
         <div className="modal-backdrop">
           <form className="modal-card" onSubmit={save}>
@@ -1292,32 +1322,6 @@ function Programs({ data, set, notice, section = null, title = "Programs" }) {
                 ))}
               </div>
             </fieldset>
-            <label>
-              Program type
-              <select
-                value={form.programType}
-                onChange={(e) =>
-                  setForm({ ...form, programType: e.target.value })
-                }
-              >
-                <option value="free">Free</option>
-                <option value="paid">Paid</option>
-              </select>
-            </label>
-            {form.programType === "paid" && (
-              <label>
-                Fee (points)
-                <input
-                  type="number"
-                  min="1"
-                  required
-                  value={form.pricePoints}
-                  onChange={(e) =>
-                    setForm({ ...form, pricePoints: e.target.value })
-                  }
-                />
-              </label>
-            )}
             <div className="modal-actions">
               <button className="button primary" disabled={saving}>
                 {saving ? "Saving…" : "Save"}
@@ -1326,7 +1330,10 @@ function Programs({ data, set, notice, section = null, title = "Programs" }) {
                 <button
                   type="button"
                   className="button danger-button"
-                  onClick={() => setDeleteConfirm(true)}
+                  onClick={() => {
+                    setDeleteError("");
+                    setDeleteConfirm(true);
+                  }}
                 >
                   Delete program
                 </button>
@@ -1338,10 +1345,22 @@ function Programs({ data, set, notice, section = null, title = "Programs" }) {
               <div className="modal-card confirm-delete">
                 <h3>Delete program?</h3>
                 <p>This permanently removes {editing.title} and its records.</p>
+                {deleteError && <p className="delete-warning">{deleteError}</p>}
                 <div className="modal-actions">
-                  <button className="button danger-button" onClick={remove}>
+                  <button
+                    className="button danger-button"
+                    onClick={() => remove()}
+                  >
                     Delete
                   </button>
+                  {deleteError && (
+                    <button
+                      className="button danger-button"
+                      onClick={() => remove(true)}
+                    >
+                      Delete related records and program
+                    </button>
+                  )}
                   <button
                     className="button"
                     onClick={() => setDeleteConfirm(false)}
@@ -1354,32 +1373,6 @@ function Programs({ data, set, notice, section = null, title = "Programs" }) {
           )}
         </div>
       )}
-      <div className="program-card-grid">
-        {data.programs.map((program) => (
-          <article className="program-card" key={program.id}>
-            <div className="program-card-image">
-              {program.cover_file_key ? (
-                <img src={`/api/programs/${program.id}/cover`} alt="" />
-              ) : (
-                <span>{program.title[0]}</span>
-              )}
-            </div>
-            <div className="program-card-body">
-              <span className="tag dark">{program.status}</span>
-              <h3>{program.title}</h3>
-              <p>{program.description}</p>
-              <div>
-                <button className="button" onClick={() => setSelected(program)}>
-                  Open
-                </button>{" "}
-                <button className="link" onClick={() => open(program)}>
-                  Edit
-                </button>
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
     </>
   );
 }
@@ -1461,9 +1454,7 @@ function Applications({ data, set, notice, apiOnline, role }) {
         (item) => item.id !== application.id,
       ),
     });
-    notice(
-      "Removed from program. Payment remains with admin; a new application is unpaid.",
-    );
+    notice("Removed from program.");
   };
   const decide = async (id, status) => {
     if (!apiOnline) return notice("Reconnect before accepting applications.");
@@ -1505,91 +1496,63 @@ function Applications({ data, set, notice, apiOnline, role }) {
     <>
       <Intro title={role === "trainer" ? "Requests" : "Applications"} />
       <div className="table">
-        <table>
-          <thead>
-            <tr>
-              <th>Trainee</th>
-              <th>Program</th>
-              <th>Status</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.applications.map((a) => (
-              <tr key={a.id}>
-                <td>
-                  {a.name}
-                  <small>{a.email}</small>
-                </td>
-                <td>{a.program}</td>
-                <td>
-                  <span className="status">{a.status}</span>
-                </td>
-                <td>
-                  {a.program_type === "paid" ? (
-                    <>
-                      <button
-                        className="button small"
-                        onClick={() =>
-                          notice(
-                            "Open the program Applications screen to view QR.",
-                          )
-                        }
-                      >
-                        QR
-                      </button>{" "}
-                      <button
-                        className="button small danger-button"
-                        onClick={() => remove(a)}
-                      >
-                        Remove
-                      </button>
-                    </>
-                  ) : (
-                    a.status === "Pending" &&
-                    (role === "trainer" ? (
-                      a.program_type === "paid" ? null : (
+        {data.applications.length ? (
+          <table>
+            <thead>
+              <tr>
+                <th>Trainee</th>
+                <th>Program</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.applications.map((a) => (
+                <tr key={a.id}>
+                  <td>
+                    {a.name}
+                    <small>{a.email}</small>
+                  </td>
+                  <td>{a.program}</td>
+                  <td>
+                    <span className="status">{a.status}</span>
+                  </td>
+                  <td>
+                    {a.status === "Pending" && role === "admin" && (
+                      <>
                         <button
-                          className="button small"
+                          className="button small primary"
+                          onClick={() => decide(a.id, "Approved")}
+                        >
+                          Accept
+                        </button>
+                        <button
+                          className="button small danger-button"
                           onClick={() => decide(a.id, "Rejected")}
                         >
                           Reject
                         </button>
-                      )
-                    ) : (
-                      <>
-                        {a.program_type !== "paid" && (
-                          <button
-                            className="button small primary"
-                            onClick={() => decide(a.id, "Approved")}
-                          >
-                            Accept
-                          </button>
-                        )}{" "}
-                        {a.program_type !== "paid" && (
-                          <button
-                            className="button small danger-button"
-                            onClick={() => decide(a.id, "Rejected")}
-                          >
-                            Reject
-                          </button>
-                        )}
                       </>
-                    ))
-                  )}
-                  {a.program_type !== "paid" && (
+                    )}
                     <button
                       className="button small danger-button"
                       onClick={() => remove(a)}
                     >
                       Remove
                     </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <Empty
+            title={
+              role === "trainer" ? "No requests yet" : "No applications yet"
+            }
+            text="Applications will appear here when trainees apply to a program."
+          />
+        )}
       </div>
     </>
   );
@@ -1993,8 +1956,7 @@ function AdminMaterials({
         </button>
       )}
       {tab === "resources" && (
-        <section className="material-component">
-          <h2>Resources</h2>
+        <section className="resource-panel">
           <ProgramMaterials program={program} notice={notice} />
         </section>
       )}
@@ -2214,170 +2176,102 @@ function AdminMaterials({
     </div>
   );
 }
-function ProgramPayment({ program, notice, back }) {
-  const [data, setData] = useState({
-    payments: [],
-    total: 0,
-    count: 0,
-    program: null,
-  });
-  const [programType, setProgramType] = useState(
-    program?.program_type === "paid" ? "paid" : "free",
-  );
-  const [pricePoints, setPricePoints] = useState(
-    Number(program?.price_points || 0),
-  );
+function RegistrationReview({ item, decide, notice }) {
+  const [answers, setAnswers] = useState(null);
+  const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [loading, setLoading] = useState(false);
-
-  const load = async () => {
-    setLoading(true);
-    try {
-      const response = await fetch(
-        `/api/admin/programs/${program.id}/payments`,
-      );
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok)
-        throw new Error(body.error || "Could not load payments");
-      setData({
-        payments: Array.isArray(body.payments) ? body.payments : [],
-        total: Number(body.total) || 0,
-        count: Number(body.count) || 0,
-        program: body.program || null,
-      });
-      if (body.program) {
-        setProgramType(body.program.program_type === "paid" ? "paid" : "free");
-        setPricePoints(Number(body.program.price_points || 0));
-      }
-    } catch (error) {
-      notice(error.message || "Could not load payments");
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  const [reason, setReason] = useState("");
+  const [attempt, retry] = useState(0);
   useEffect(() => {
-    load();
-  }, [program.id]);
-
-  const savePricing = async (e) => {
-    e.preventDefault();
-    const type = programType === "paid" ? "paid" : "free";
-    const fee =
-      type === "paid" ? Math.max(0, Math.floor(Number(pricePoints) || 0)) : 0;
-    if (type === "paid" && fee <= 0)
-      return notice("Paid programs need a points price greater than zero");
+    const controller = new AbortController();
+    setFailed(false);
+    fetch(`/api/applications/${item.id}/registration-answers`, {
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        return response.json();
+      })
+      .then((rows) => {
+        if (!controller.signal.aborted) setAnswers(rows);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [item.id, attempt]);
+  async function submit(status) {
+    if (status !== "Approved" && !reason.trim())
+      return notice("Enter a reason for this decision.");
     setSaving(true);
     try {
-      const response = await fetch(`/api/programs/${program.id}/pricing`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ programType: type, pricePoints: fee }),
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) return notice(body.error || "Could not save");
-      notice("Payment settings saved");
-      await load();
+      await decide(item, status, reason.trim());
     } catch {
-      notice("Could not save payment settings");
+      notice("Could not save decision. Try again.");
     } finally {
       setSaving(false);
     }
-  };
-
-  const current = data.program || program;
-
+  }
+  if (failed)
+    return (
+      <button className="button" onClick={() => retry(attempt + 1)}>
+        Retry loading answers
+      </button>
+    );
+  if (!answers) return <p role="status">Loading answers…</p>;
   return (
-    <>
-      <section className="detail-card">
-        <h3>Payment</h3>
-        <p>{current?.title || program.title}</p>
-      </section>
-
-      <section className="detail-card">
-        <h3>Setting</h3>
-        <form className="profile-form" onSubmit={savePricing}>
-          <label>
-            Program type
-            <select
-              value={programType}
-              onChange={(e) => setProgramType(e.target.value)}
-            >
-              <option value="free">Free</option>
-              <option value="paid">Paid</option>
-            </select>
-          </label>
-          {programType === "paid" && (
-            <label>
-              Fee (points)
-              <input
-                type="number"
-                min="1"
-                required
-                value={pricePoints}
-                onChange={(e) => setPricePoints(e.target.value)}
-              />
-            </label>
+    <section className="registration-review">
+      <h3>{item.name} · Registration</h3>
+      {item.phone && <p>{item.phone}</p>}
+      {item.reason && (
+        <p>
+          <b>Reason for joining</b>
+          {item.reason}
+        </p>
+      )}
+      {answers.length === 0 && <p>No custom answers</p>}
+      {answers.map((answer, index) => (
+        <React.Fragment
+          key={answer.revision_number + "-" + (answer.question_id ?? index)}
+        >
+          {answer.revision_number !== answers[index - 1]?.revision_number && (
+            <h4>Submission {answer.revision_number}</h4>
           )}
-          <button className="button primary" disabled={saving}>
-            {saving ? "Saving..." : "Save"}
+          <p>
+            <b>{answer.prompt_snapshot}</b>
+            {Array.isArray(answer.answer)
+              ? answer.answer.join(", ")
+              : String(answer.answer ?? "—")}
+          </p>
+        </React.Fragment>
+      ))}
+      {item.status === "Pending" && (
+        <fieldset disabled={saving}>
+          <label>
+            Reason for changes or rejection
+            <input
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </label>
+          <button className="button primary" onClick={() => submit("Approved")}>
+            Accept
           </button>
-        </form>
-      </section>
-
-      <section className="detail-card">
-        <h3>Payment tracking</h3>
-        <div className="report-grid">
-          <div>
-            <span>Collected</span>
-            <b>{data.total}</b>
-          </div>
-          <div>
-            <span>Payments</span>
-            <b>{data.count}</b>
-          </div>
-          <div>
-            <span>Type</span>
-            <b>
-              {(current?.program_type || "free") === "paid" ? "Paid" : "Free"}
-            </b>
-          </div>
-        </div>
-        {loading && <p className="empty">Loading</p>}
-        <div className="table">
-          <table>
-            <thead>
-              <tr>
-                <th>Trainee</th>
-                <th>ID</th>
-                <th>Amount</th>
-                <th>Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.payments.length ? (
-                data.payments.map((p) => (
-                  <tr key={p.id}>
-                    <td>{p.sender_name || "-"}</td>
-                    <td>{p.sender_public_id || "-"}</td>
-                    <td>{p.amount}</td>
-                    <td>{new Date(p.created_at).toLocaleString()}</td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={4} className="empty">
-                    No payments yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </>
+          <button className="button" onClick={() => submit("Needs changes")}>
+            Request changes
+          </button>
+          <button
+            className="button danger-button"
+            onClick={() => submit("Rejected")}
+          >
+            Reject
+          </button>
+        </fieldset>
+      )}
+    </section>
   );
 }
+
 function ApplicationWorkspace({
   program,
   applications,
@@ -2385,12 +2279,11 @@ function ApplicationWorkspace({
   set,
   notice,
   decide,
-  removeApplication,
   setQrTrainee,
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
-  const [answers, setAnswers] = useState({});
+  const [reviewId, setReviewId] = useState(null);
   const rows = applications.filter((item) => {
     const haystack =
       `${item.name || ""} ${item.email || ""} ${item.public_id || ""} ${item.phone || ""}`.toLowerCase();
@@ -2400,7 +2293,7 @@ function ApplicationWorkspace({
     );
   });
   return (
-    <section>
+    <section className="applicant-review">
       <div className="between">
         <div className="filter-row">
           <input
@@ -2408,9 +2301,14 @@ function ApplicationWorkspace({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+          <select
+            aria-label="Application status"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+          >
             <option value="all">All statuses</option>
-            <option value="pending">Applied</option>
+            <option value="pending">Pending</option>
+            <option value="withdrawn">Withdrawn</option>
             <option value="needs changes">Changes requested</option>
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
@@ -2451,17 +2349,12 @@ function ApplicationWorkspace({
                     <td>
                       <button
                         className="button small"
-                        onClick={async () => {
-                          const response = await fetch(
-                            `/api/applications/${item.id}/registration-answers`,
-                          );
-                          setAnswers({
-                            ...answers,
-                            [item.id]: response.ok ? await response.json() : [],
-                          });
-                        }}
+                        aria-expanded={reviewId === item.id}
+                        onClick={() =>
+                          setReviewId(reviewId === item.id ? null : item.id)
+                        }
                       >
-                        Review
+                        {reviewId === item.id ? "Close review" : "Review"}
                       </button>{" "}
                       <button
                         className="button small"
@@ -2469,68 +2362,49 @@ function ApplicationWorkspace({
                       >
                         QR
                       </button>{" "}
-                      {item.status === "Pending" && (
-                        <>
+                      {item.enrollment_status === "enrolled" ? (
+                        <span className="status">Enrolled</span>
+                      ) : (
+                        item.status === "Approved" && (
                           <button
                             className="button small primary"
-                            onClick={() => decide(item, "Approved")}
+                            onClick={async () => {
+                              const response = await fetch(
+                                `/api/applications/${item.id}/enroll`,
+                                { method: "POST" },
+                              );
+                              const body = await response.json();
+                              if (response.ok)
+                                set({
+                                  ...data,
+                                  applications: data.applications.map((a) =>
+                                    a.id === item.id
+                                      ? { ...a, enrollment_status: "enrolled" }
+                                      : a,
+                                  ),
+                                });
+                              notice(
+                                response.ok
+                                  ? "Enrolled"
+                                  : body.error || "Could not enroll",
+                              );
+                            }}
                           >
-                            Approve
-                          </button>{" "}
-                          <button
-                            className="button small"
-                            onClick={() => decide(item, "Needs changes")}
-                          >
-                            Changes
-                          </button>{" "}
-                          <button
-                            className="button small danger-button"
-                            onClick={() => decide(item, "Rejected")}
-                          >
-                            Reject
+                            Enroll
                           </button>
-                        </>
-                      )}
-                      {item.status === "Approved" && (
-                        <button
-                          className="button small primary"
-                          onClick={async () => {
-                            const response = await fetch(
-                              `/api/applications/${item.id}/enroll`,
-                              { method: "POST" },
-                            );
-                            const body = await response.json();
-                            notice(
-                              response.ok
-                                ? "Enrolled"
-                                : body.error || "Could not enroll",
-                            );
-                          }}
-                        >
-                          Enroll
-                        </button>
+                        )
                       )}
                     </td>
                   </tr>
-                  {answers[item.id] && (
+                  {reviewId === item.id && (
                     <tr>
                       <td colSpan="4">
-                        <div className="detail-card">
-                          {answers[item.id].length
-                            ? answers[item.id].map((answer) => (
-                                <div
-                                  key={`${answer.revision_number}-${answer.prompt_snapshot}`}
-                                >
-                                  <b>{answer.prompt_snapshot}</b>
-                                  <span>
-                                    {Array.isArray(answer.answer)
-                                      ? answer.answer.join(", ")
-                                      : String(answer.answer)}
-                                  </span>
-                                </div>
-                              ))
-                            : "No custom answers"}
-                        </div>
+                        <RegistrationReview
+                          key={item.submitted}
+                          item={item}
+                          decide={decide}
+                          notice={notice}
+                        />
                       </td>
                     </tr>
                   )}
@@ -2538,8 +2412,12 @@ function ApplicationWorkspace({
               ))
             ) : (
               <tr>
-                <td colSpan="4" className="empty">
-                  No applications
+                <td colSpan="4">
+                  <Empty
+                    compact
+                    title="No applications yet"
+                    text="Applications for this program will appear here."
+                  />
                 </td>
               </tr>
             )}
@@ -2707,8 +2585,15 @@ function RegistrationExperience({ programId }) {
   );
 }
 
+function fieldLabel(type) {
+  return type
+    .replaceAll("_", " ")
+    .replace(/^./, (letter) => letter.toUpperCase());
+}
 function RegistrationBuilder({ program, notice }) {
-  const [form, setForm] = useState(null);
+  const [form, setForm] = useState();
+  const [startingDraft, setStartingDraft] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [title, setTitle] = useState("Registration");
   const [description, setDescription] = useState("");
   const [draft, setDraft] = useState(null);
@@ -2718,17 +2603,23 @@ function RegistrationBuilder({ program, notice }) {
     prompt: "",
     fieldType: "short_text",
     required: false,
-    options: "",
+    options: [],
   });
   const load = async () => {
-    const response = await fetch(`/api/programs/${program.id}/registration`);
-    const body = await response.json();
-    if (!response.ok)
-      return notice(body.error || "Could not load registration");
-    setForm(body.form);
-    setTitle(body.form?.title || "Registration");
-    setDescription(body.form?.description || "");
-    setDraft(body.version);
+    setLoadFailed(false);
+    try {
+      const response = await fetch(`/api/programs/${program.id}/registration`);
+      const body = await response.json();
+      if (!response.ok)
+        throw new Error(body.error || "Could not load registration");
+      setForm(body.form);
+      setTitle(body.form?.title || "Registration");
+      setDescription(body.form?.description || "");
+      setDraft(body.version);
+    } catch (error) {
+      setLoadFailed(true);
+      notice(error.message);
+    }
   };
   useEffect(() => {
     load();
@@ -2745,14 +2636,21 @@ function RegistrationBuilder({ program, notice }) {
     notice("Registration saved");
     load();
   };
-  const newVersion = async () => {
-    const response = await fetch(
-      `/api/programs/${program.id}/registration/versions`,
-      { method: "POST" },
-    );
-    const body = await response.json();
-    if (!response.ok) return notice(body.error || "Could not create draft");
-    load();
+  const editForm = async () => {
+    setStartingDraft(true);
+    try {
+      const response = await fetch(
+        `/api/programs/${program.id}/registration/versions`,
+        { method: "POST" },
+      );
+      const body = await response.json();
+      if (!response.ok) return notice(body.error || "Could not create draft");
+      await load();
+    } catch {
+      notice("Could not open draft");
+    } finally {
+      setStartingDraft(false);
+    }
   };
   const addQuestion = async (event) => {
     event.preventDefault();
@@ -2767,7 +2665,6 @@ function RegistrationBuilder({ program, notice }) {
         body: JSON.stringify({
           ...question,
           options: question.options
-            .split("\n")
             .map((value) => value.trim())
             .filter(Boolean),
         }),
@@ -2782,7 +2679,16 @@ function RegistrationBuilder({ program, notice }) {
       prompt: "",
       fieldType: "short_text",
       required: false,
-      options: "",
+      options: [],
+    });
+  };
+  const closeQuestionEditor = () => {
+    setEditingQuestion(null);
+    setQuestion({
+      prompt: "",
+      fieldType: "short_text",
+      required: false,
+      options: [],
     });
   };
   const duplicate = async (id) => {
@@ -2797,7 +2703,7 @@ function RegistrationBuilder({ program, notice }) {
       prompt: item.prompt,
       fieldType: item.field_type,
       required: item.is_required,
-      options: (item.options || []).map((option) => option.value).join("\n"),
+      options: (item.options || []).map((option) => option.value),
     });
   };
   const remove = async (id) => {
@@ -2849,167 +2755,268 @@ function RegistrationBuilder({ program, notice }) {
     );
     notice("Registration link copied");
   };
-  return (
-    <section className="registration-builder">
-      <div className="between">
-        <h2>Registration form</h2>
+  const renderQuestionEditor = () => (
+    <form
+      className="detail-card registration-question-editor"
+      onSubmit={addQuestion}
+    >
+      <div className="registration-question-editor-heading">
         <div>
-          <button className="button" onClick={() => setPreview(!preview)}>
-            {preview ? "Edit" : "Preview"}
-          </button>{" "}
-          <button className="button" onClick={newVersion}>
-            New version
-          </button>
-          <button className="button" onClick={copyLink}>
-            Copy link
-          </button>
+          <small>Registration questions</small>
+          <h3>{editingQuestion ? "Edit question" : "Add a question"}</h3>
         </div>
+        <span>Changes are saved to this draft.</span>
       </div>
       <label>
-        Form title
-        <input value={title} onChange={(e) => setTitle(e.target.value)} />
-      </label>
-      <label>
-        Description
-        <textarea
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
+        Question
+        <input
+          required
+          placeholder="Enter your question"
+          value={question.prompt}
+          onChange={(event) =>
+            setQuestion({ ...question, prompt: event.target.value })
+          }
         />
       </label>
-      <button className="button primary" onClick={saveForm}>
-        Save draft
+      <label>
+        Answer type
+        <select
+          value={question.fieldType}
+          onChange={(event) =>
+            setQuestion({ ...question, fieldType: event.target.value })
+          }
+        >
+          {[
+            "short_text",
+            "long_text",
+            "number",
+            "single_choice",
+            "multiple_choice",
+            "dropdown",
+            "date",
+          ].map((type) => (
+            <option key={type} value={type}>
+              {fieldLabel(type)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {["single_choice", "multiple_choice", "dropdown"].includes(
+        question.fieldType,
+      ) && (
+        <fieldset className="registration-option-editor">
+          <legend>Answer options</legend>
+          <p>Add each answer as a separate option.</p>
+          {question.options.map((option, index) => (
+            <div className="registration-option-row" key={index}>
+              <span aria-hidden="true">{index + 1}</span>
+              <input
+                aria-label={`Option ${index + 1}`}
+                value={option}
+                placeholder={`Option ${index + 1}`}
+                onChange={(event) =>
+                  setQuestion({
+                    ...question,
+                    options: question.options.map((current, currentIndex) =>
+                      currentIndex === index ? event.target.value : current,
+                    ),
+                  })
+                }
+              />
+              <button
+                type="button"
+                className="registration-remove-option"
+                aria-label={`Remove option ${index + 1}`}
+                onClick={() =>
+                  setQuestion({
+                    ...question,
+                    options: question.options.filter(
+                      (_, currentIndex) => currentIndex !== index,
+                    ),
+                  })
+                }
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="button registration-add-option"
+            onClick={() =>
+              setQuestion({ ...question, options: [...question.options, ""] })
+            }
+          >
+            + Add option
+          </button>
+        </fieldset>
+      )}
+      <label className="registration-required-toggle">
+        <input
+          type="checkbox"
+          checked={question.required}
+          onChange={(event) =>
+            setQuestion({ ...question, required: event.target.checked })
+          }
+        />
+        Required
+      </label>
+      <div className="registration-question-editor-actions">
+        {editingQuestion && (
+          <button
+            className="button"
+            type="button"
+            onClick={closeQuestionEditor}
+          >
+            Cancel
+          </button>
+        )}
+        <button className="button primary">
+          {editingQuestion ? "Save question" : "Add question"}
+        </button>
+      </div>
+    </form>
+  );
+  if (loadFailed)
+    return (
+      <button className="button" onClick={load}>
+        Retry registration
       </button>
-      {draft && !preview && (
+    );
+  if (form === undefined) return <p role="status">Loading registration…</p>;
+  const locked = draft && draft.status !== "draft";
+  return (
+    <section className="registration-builder">
+      <div className="registration-tools">
+        <strong>{draft ? fieldLabel(draft.status) : "Create form"}</strong>
+        <div>
+          {locked ? (
+            <button
+              className="button primary"
+              disabled={startingDraft}
+              onClick={editForm}
+            >
+              Edit form
+            </button>
+          ) : (
+            <button className="button" onClick={() => setPreview(!preview)}>
+              {preview ? "Edit" : "Preview"}
+            </button>
+          )}
+          {form && (
+            <>
+              <button className="button" onClick={copyLink}>
+                Copy link
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      {!locked && !preview && (
+        <div className="registration-details">
+          <label>
+            Form title
+            <input value={title} onChange={(e) => setTitle(e.target.value)} />
+          </label>
+          <label>
+            Description
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </label>
+          <button className="button primary" onClick={saveForm}>
+            {form ? "Save details" : "Create form"}
+          </button>
+        </div>
+      )}
+      {draft && !preview && !locked && (
         <>
-          <div className="between">
-            <h3>Questions · v{draft.version_number}</h3>
+          <div className="registration-tools">
+            <h3>Questions ({draft.questions?.length || 0})</h3>
+          </div>
+          <div className="list-stack">
+            {(draft.questions || []).map((item, index) => (
+              <React.Fragment key={item.id}>
+                <article
+                  className="detail-card"
+                  draggable
+                  onDragStart={(event) =>
+                    event.dataTransfer.setData("text/plain", item.id)
+                  }
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={(event) => drop(event, index)}
+                >
+                  <span className="drag-handle" aria-label="Drag question">
+                    <MoreVertical aria-hidden="true" size={19} />
+                  </span>
+                  <div>
+                    <b>{item.prompt}</b>
+                    <small>
+                      {fieldLabel(item.field_type)} ·{" "}
+                      {item.is_required ? "Required" : "Optional"}
+                    </small>
+                  </div>
+                  <div className="question-tools">
+                    <button
+                      className="button small"
+                      onClick={() => editQuestion(item)}
+                    >
+                      Edit
+                    </button>{" "}
+                    <button
+                      className="button small"
+                      onClick={() => duplicate(item.id)}
+                    >
+                      Duplicate
+                    </button>{" "}
+                    <button
+                      className="button small"
+                      onClick={() => remove(item.id)}
+                    >
+                      Delete
+                    </button>
+                    {index > 0 && (
+                      <button
+                        className="button small"
+                        aria-label="Move question up"
+                        onClick={() => move(index, -1)}
+                      >
+                        ↑
+                      </button>
+                    )}
+                    {index < draft.questions.length - 1 && (
+                      <button
+                        className="button small"
+                        aria-label="Move question down"
+                        onClick={() => move(index, 1)}
+                      >
+                        ↓
+                      </button>
+                    )}
+                  </div>
+                </article>
+                {editingQuestion === item.id && renderQuestionEditor()}
+              </React.Fragment>
+            ))}
+          </div>
+          {!editingQuestion && renderQuestionEditor()}
+          <div className="registration-publish-footer">
+            <div>
+              <b>Ready to publish?</b>
+              <small>Publish this version when the questions are ready.</small>
+            </div>
             <button
               className="button primary"
               onClick={publish}
               disabled={draft.status !== "draft"}
             >
-              Publish
+              Publish form
             </button>
           </div>
-          <div className="list-stack">
-            {(draft.questions || []).map((item, index) => (
-              <article
-                className="detail-card"
-                draggable
-                key={item.id}
-                onDragStart={(event) =>
-                  event.dataTransfer.setData("text/plain", item.id)
-                }
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => drop(event, index)}
-              >
-                <span className="drag-handle" aria-label="Drag question">
-                  ☷
-                </span>
-                <b>{item.prompt}</b>
-                <small>
-                  {item.field_type} ·{" "}
-                  {item.is_required ? "Required" : "Optional"}
-                </small>
-                <div>
-                  <button
-                    className="button small"
-                    onClick={() => editQuestion(item)}
-                  >
-                    Edit
-                  </button>{" "}
-                  <button
-                    className="button small"
-                    onClick={() => duplicate(item.id)}
-                  >
-                    Duplicate
-                  </button>{" "}
-                  <button
-                    className="button small"
-                    onClick={() => remove(item.id)}
-                  >
-                    Delete
-                  </button>
-                  {index > 0 && (
-                    <button
-                      className="button small"
-                      aria-label="Move question up"
-                      onClick={() => move(index, -1)}
-                    >
-                      ↑
-                    </button>
-                  )}
-                  {index < draft.questions.length - 1 && (
-                    <button
-                      className="button small"
-                      aria-label="Move question down"
-                      onClick={() => move(index, 1)}
-                    >
-                      ↓
-                    </button>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
-          <form className="detail-card" onSubmit={addQuestion}>
-            <h3>{editingQuestion ? "Edit question" : "Add question"}</h3>
-            <input
-              required
-              placeholder="Question"
-              value={question.prompt}
-              onChange={(e) =>
-                setQuestion({ ...question, prompt: e.target.value })
-              }
-            />
-            <select
-              value={question.fieldType}
-              onChange={(e) =>
-                setQuestion({ ...question, fieldType: e.target.value })
-              }
-            >
-              {[
-                "short_text",
-                "long_text",
-                "number",
-                "single_choice",
-                "multiple_choice",
-                "dropdown",
-                "date",
-              ].map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-            {["single_choice", "multiple_choice", "dropdown"].includes(
-              question.fieldType,
-            ) && (
-              <textarea
-                placeholder="Options, one per line"
-                value={question.options}
-                onChange={(e) =>
-                  setQuestion({ ...question, options: e.target.value })
-                }
-              />
-            )}
-            <label>
-              <input
-                type="checkbox"
-                checked={question.required}
-                onChange={(e) =>
-                  setQuestion({ ...question, required: e.target.checked })
-                }
-              />{" "}
-              Required
-            </label>
-            <button className="button primary">
-              {editingQuestion ? "Save question" : "Add question"}
-            </button>
-          </form>
         </>
       )}
-      {preview && (
+      {(preview || locked) && (
         <div className="detail-card">
           <h3>{title}</h3>
           <p>{description}</p>
@@ -3017,7 +3024,7 @@ function RegistrationBuilder({ program, notice }) {
             <label key={item.id}>
               {item.prompt}
               {item.is_required ? " *" : ""}
-              <input disabled placeholder={item.field_type} />
+              <input disabled placeholder={fieldLabel(item.field_type)} />
             </label>
           ))}
         </div>
@@ -3026,28 +3033,71 @@ function RegistrationBuilder({ program, notice }) {
   );
 }
 
-function ParticipantsWorkspace({ program, notice }) {
-  const [rows, setRows] = useState([]);
+function ParticipantsWorkspace({ program, notice, onUnenroll }) {
+  const [rows, setRows] = useState(null);
   const [query, setQuery] = useState("");
-  const [attendanceFilter, setAttendanceFilter] = useState("all");
   const [qr, setQr] = useState(null);
-  const load = () =>
-    fetch(`/api/programs/${program.id}/participants`)
-      .then((r) => r.json())
-      .then(setRows)
-      .catch(() => notice("Could not load participants"));
+  const [removing, setRemoving] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const load = async () => {
+    setFailed(false);
+    try {
+      const response = await fetch(`/api/programs/${program.id}/participants`);
+      if (!response.ok) throw new Error();
+      setRows(await response.json());
+    } catch {
+      setFailed(true);
+    }
+  };
   useEffect(() => {
     load();
   }, [program.id]);
+  const unenroll = async (row) => {
+    if (
+      removing ||
+      !window.confirm(
+        `Unenroll ${row.name} from ${program.title}? This releases their seat and keeps their history.`,
+      )
+    )
+      return;
+    setRemoving(row.id);
+    try {
+      const response = await fetch(
+        `/api/programs/${program.id}/participants/${row.id}`,
+        { method: "DELETE" },
+      );
+      if (!response.ok)
+        throw new Error(
+          (await response.json()).error || "Could not unenroll participant",
+        );
+      setRows((current) => current.filter((item) => item.id !== row.id));
+      onUnenroll(row.application_id);
+      notice(`${row.name} unenrolled`);
+    } catch (error) {
+      notice(error.message);
+    } finally {
+      setRemoving(null);
+    }
+  };
+  if (failed)
+    return (
+      <button className="button" onClick={load}>
+        Retry loading roster
+      </button>
+    );
+  if (!rows) return <p role="status">Loading roster…</p>;
   const filtered = rows.filter((row) =>
-    `${row.name} ${row.public_id} ${row.phone}`
+    `${row.name} ${row.public_id} ${row.phone} ${row.email} ${row.organization}`
       .toLowerCase()
       .includes(query.toLowerCase()),
   );
   return (
-    <section>
-      <div className="between">
+    <section className="participant-roster">
+      <div className="roster-tools">
+        <strong>{rows.length} enrolled</strong>
         <input
+          type="search"
+          aria-label="Search participants"
           placeholder="Search participants"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -3071,8 +3121,8 @@ function ParticipantsWorkspace({ program, notice }) {
               <th>Name</th>
               <th>Participant ID</th>
               <th>Phone</th>
-              <th>Status</th>
-              <th>QR</th>
+              <th>Organization</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -3085,21 +3135,42 @@ function ParticipantsWorkspace({ program, notice }) {
                   </td>
                   <td>{row.public_id}</td>
                   <td>{row.phone}</td>
-                  <td>{row.status}</td>
+                  <td>{row.organization || "—"}</td>
                   <td>
-                    <button
-                      className="button small"
-                      onClick={() => setQr({ ...row, trainee_id: row.id })}
-                    >
-                      Attendance QR
-                    </button>
+                    <div className="roster-actions">
+                      <button
+                        className="button small"
+                        onClick={() => setQr({ ...row, trainee_id: row.id })}
+                      >
+                        Attendance QR
+                      </button>
+                      <button
+                        className="button small"
+                        disabled={!!removing}
+                        onClick={() => unenroll(row)}
+                      >
+                        {removing === row.id ? "Removing…" : "Unenroll"}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))
             ) : (
               <tr>
-                <td colSpan="5" className="empty">
-                  No enrolled participants
+                <td colSpan="5">
+                  <Empty
+                    compact
+                    title={
+                      rows.length
+                        ? "No matching participants"
+                        : "No enrolled participants"
+                    }
+                    text={
+                      rows.length
+                        ? "Try another search."
+                        : "Enrolled participants will appear here."
+                    }
+                  />
                 </td>
               </tr>
             )}
@@ -3192,17 +3263,16 @@ function ProgramCompletion({ program, notice }) {
       { method: "POST" },
     );
     if (!response.ok) return notice("Could not publish completion");
-    notice("Completion results published");
+    const { published } = await response.json();
+    notice(
+      published ? "Completion results published" : "No new results to publish",
+    );
+    await load();
   };
   return (
-    <section>
-      <div className="between">
-        <h2>Completion</h2>
-        <button className="button" onClick={publish}>
-          Publish results
-        </button>
-      </div>
-      <form className="detail-card profile-form" onSubmit={saveCriteria}>
+    <section className="completion-panel">
+      <form className="completion-settings" onSubmit={saveCriteria}>
+        <h3>Completion criteria</h3>
         <label>
           Minimum attendance %
           <input
@@ -3214,6 +3284,21 @@ function ProgramCompletion({ program, notice }) {
               setCriteria({
                 ...criteria,
                 minimum_attendance_percent: e.target.value,
+              })
+            }
+          />
+        </label>
+        <label>
+          Minimum assessment %
+          <input
+            type="number"
+            min="0"
+            max="100"
+            value={criteria.minimum_assessment_percent ?? ""}
+            onChange={(e) =>
+              setCriteria({
+                ...criteria,
+                minimum_assessment_percent: e.target.value,
               })
             }
           />
@@ -3237,21 +3322,6 @@ function ProgramCompletion({ program, notice }) {
             }
           />{" "}
           Required post-test
-        </label>
-        <label>
-          Minimum assessment %
-          <input
-            type="number"
-            min="0"
-            max="100"
-            value={criteria.minimum_assessment_percent ?? ""}
-            onChange={(e) =>
-              setCriteria({
-                ...criteria,
-                minimum_assessment_percent: e.target.value,
-              })
-            }
-          />
         </label>
         <label>
           <input
@@ -3278,6 +3348,22 @@ function ProgramCompletion({ program, notice }) {
         </label>
         <button className="button primary">Save criteria</button>
       </form>
+      <div className="roster-tools">
+        <h3>Results</h3>
+        <button
+          className="button"
+          onClick={publish}
+          disabled={
+            !participants.some(
+              (row) =>
+                !row.published &&
+                ["completed", "incomplete"].includes(row.state),
+            )
+          }
+        >
+          Publish results
+        </button>
+      </div>
       <div className="table">
         <table>
           <thead>
@@ -3291,6 +3377,17 @@ function ProgramCompletion({ program, notice }) {
             </tr>
           </thead>
           <tbody>
+            {!participants.length && (
+              <tr>
+                <td colSpan={6}>
+                  <Empty
+                    compact
+                    title="No enrolled participants"
+                    text="Enrolled participants will appear here."
+                  />
+                </td>
+              </tr>
+            )}
             {participants.map((row) => (
               <tr key={row.trainee_id}>
                 <td>
@@ -3300,7 +3397,10 @@ function ProgramCompletion({ program, notice }) {
                 <td>{Number(row.attendance_percent || 0).toFixed(1)}%</td>
                 <td>{row.pre_submitted ? "Submitted" : "Missing"}</td>
                 <td>{row.post_submitted ? "Submitted" : "Missing"}</td>
-                <td>{row.state}</td>
+                <td>
+                  {fieldLabel(row.state)}
+                  {row.published && <small>Published</small>}
+                </td>
                 <td>
                   <button
                     className="button small"
@@ -3324,17 +3424,17 @@ function ProgramCompletion({ program, notice }) {
   );
 }
 
-function ProgramAdmin({ program, data, set, notice, back, initialTab = null }) {
-  const [tab, setTab] = useState(initialTab || "menu");
+function ProgramAdmin({ program, data, set, notice, tab, group, setTab }) {
   const [assessments, setAssessments] = useState([]);
-  const [form, setForm] = useState({ title: "", kind: "test" });
   const [qrTrainee, setQrTrainee] = useState(null);
-  const applications = data.applications.filter(
-    (item) =>
-      item.program === program.title ||
-      String(item.program_id) === String(program.id),
+  const applications = React.useMemo(
+    () => data.applications.filter((item) => item.program_id === program.id),
+    [data.applications, program.id],
   );
-  const decide = async (item, status) => {
+  const pending = applications.filter(
+    (item) => item.status === "Pending",
+  ).length;
+  const decide = async (item, status, reason) => {
     const response = await fetch(`/api/applications/${item.id}/decision`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -3345,10 +3445,7 @@ function ProgramAdmin({ program, data, set, notice, back, initialTab = null }) {
             : status === "Rejected"
               ? "rejected"
               : "needs_changes",
-        reason:
-          status === "Approved"
-            ? null
-            : "Please review and update your application.",
+        reason: status === "Approved" ? null : reason,
       }),
     });
     const body = await response.json();
@@ -3368,148 +3465,129 @@ function ProgramAdmin({ program, data, set, notice, back, initialTab = null }) {
           : "Changes requested.",
     );
   };
-  const removeApplication = async (item) => {
-    if (!window.confirm(`Remove ${item.name} from this program?`)) return;
-    const response = await fetch(`/api/applications/${item.id}`, {
-      method: "DELETE",
-    });
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      return notice(body.error || "Could not remove application.");
-    }
-    set({
-      ...data,
-      applications: data.applications.filter(
-        (application) => application.id !== item.id,
-      ),
-    });
-    notice(
-      "Removed from program. Payment remains with admin; a new application is unpaid.",
-    );
-  };
   useEffect(() => {
+    if (tab !== "assessments") return;
     fetch(`/api/programs/${program.id}/assessments`)
       .then((r) => (r.ok ? r.json() : []))
-      .then(setAssessments);
-  }, [program.id]);
-  const create = async (e) => {
-    e.preventDefault();
-    const response = await fetch(`/api/programs/${program.id}/assessments`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    });
-    const body = await response.json();
-    if (!response.ok) return notice(body.error || "Could not create form");
-    setAssessments([body, ...assessments]);
-    setForm({ title: "", kind: "test" });
-    notice("Created");
-  };
-  const labels = {
-    applications: "Applications",
-    registration: "Registration",
-    participants: "Participants",
-    sessions: "Sessions",
-    trainers: "Trainers",
-    resources: "Resources",
-    assessments: "Assessments",
-    attendance: "Attendance",
-    completion: "Completion",
-  };
+      .then(setAssessments)
+      .catch(() => notice("Could not load assessments"));
+  }, [program.id, tab]);
+  if (tab === "menu")
+    return (
+      <div className="admin-program-menu">
+        {programGroups.map(([name, Icon, items]) => (
+          <section key={name}>
+            <button
+              className="workflow-open"
+              onClick={() => setTab(items[0][0])}
+            >
+              <span className="workflow-art">
+                <Icon size={58} strokeWidth={1.5} />
+              </span>
+              <span className="workflow-name">{name}</span>
+              {name === "Applications" && <small>{pending} pending</small>}
+            </button>
+            <div>
+              {items.map(([id, label]) => (
+                <button key={id} onClick={() => setTab(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    );
   return (
     <>
-      {tab === "menu" ? (
-        <>
-          <button className="back-button" onClick={back}>
-            <ArrowLeft size={16} /> Back
-          </button>
-          <div className="program-menu admin-program-menu">
-            <button onClick={() => setTab("applications")}>Applications</button>
-            <button onClick={() => setTab("registration")}>Registration</button>
-            <button onClick={() => setTab("participants")}>Participants</button>
-            <button onClick={() => setTab("sessions")}>Sessions</button>
-            <button onClick={() => setTab("trainers")}>Trainers</button>
-            <button onClick={() => setTab("resources")}>Resources</button>
-            <button onClick={() => setTab("assessments")}>Assessments</button>
-            <button onClick={() => setTab("attendance")}>Attendance</button>
-            <button onClick={() => setTab("completion")}>Completion</button>
-            <button onClick={() => setTab("payment")}>Payment</button>
-          </div>
-        </>
-      ) : (
-        <>
-          {tab !== "menu" && tab !== "assessments" && (
+      <button className="back-button" onClick={() => setTab()}>
+        <ArrowLeft size={16} /> Back
+      </button>
+      <h2 className="workflow-title">{group[0]}</h2>
+      {group[2].length > 1 && (
+        <nav className="workflow-tabs" aria-label={group[0]}>
+          {group[2].map(([id, label]) => (
             <button
-              className="back-button"
-              onClick={() => (initialTab ? back() : setTab("menu"))}
+              key={id}
+              aria-pressed={id === tab}
+              onClick={() => setTab(id)}
             >
-              <ArrowLeft size={16} /> Back
+              {label}
             </button>
-          )}
-          {tab === "applications" && (
-            <ApplicationWorkspace
-              program={program}
-              applications={applications}
-              data={data}
-              set={set}
-              notice={notice}
-              decide={decide}
-              removeApplication={removeApplication}
-              setQrTrainee={setQrTrainee}
-            />
-          )}
-          {tab === "registration" && (
-            <RegistrationBuilder program={program} notice={notice} />
-          )}
-          {tab === "participants" && (
-            <ParticipantsWorkspace program={program} notice={notice} />
-          )}
-          {tab === "sessions" && (
-            <ProgramSessions program={program} data={data} notice={notice} />
-          )}{" "}
-          {tab === "trainers" && (
-            <ProgramTrainers program={program} notice={notice} />
-          )}
-          {tab === "resources" && (
-            <AdminMaterials
-              program={program}
-              assessments={assessments}
-              setAssessments={setAssessments}
-              notice={notice}
-              initialTab="resources"
-            />
-          )}{" "}
-          {tab === "assessments" && (
-            <AdminMaterials
-              program={program}
-              assessments={assessments}
-              setAssessments={setAssessments}
-              notice={notice}
-              initialTab="assessments"
-              back={() => (initialTab ? back() : setTab("menu"))}
-            />
-          )}{" "}
-          {tab === "attendance" && (
-            <ProgramAttendance program={program} notice={notice} />
-          )}{" "}
-          {tab === "completion" && (
-            <ProgramCompletion program={program} notice={notice} />
-          )}{" "}
-          {tab === "payment" && (
-            <ProgramPayment
-              program={program}
-              notice={notice}
-              back={() => (initialTab ? back() : setTab("menu"))}
-            />
-          )}{" "}
-          {qrTrainee && (
-            <TraineeQrCard
-              trainee={qrTrainee}
-              program={program}
-              close={() => setQrTrainee(null)}
-            />
-          )}
-        </>
+          ))}
+        </nav>
+      )}
+      {tab === "trainers" && <AdminTrainerCreateCard notice={notice} />}
+      {tab === "applications" && (
+        <ApplicationWorkspace
+          program={program}
+          applications={applications}
+          data={data}
+          set={set}
+          notice={notice}
+          decide={decide}
+          setQrTrainee={setQrTrainee}
+        />
+      )}
+      {tab === "registration" && (
+        <RegistrationBuilder program={program} notice={notice} />
+      )}
+      {tab === "participants" && (
+        <ParticipantsWorkspace
+          program={program}
+          notice={notice}
+          onUnenroll={(id) =>
+            set({
+              ...data,
+              applications: data.applications.map((a) =>
+                a.id === id
+                  ? {
+                      ...a,
+                      status: "Withdrawn",
+                      enrollment_status: "cancelled",
+                    }
+                  : a,
+              ),
+            })
+          }
+        />
+      )}
+      {tab === "sessions" && (
+        <ProgramSessions program={program} data={data} notice={notice} />
+      )}{" "}
+      {tab === "trainers" && (
+        <ProgramTrainers program={program} notice={notice} />
+      )}
+      {tab === "resources" && (
+        <AdminMaterials
+          program={program}
+          assessments={assessments}
+          setAssessments={setAssessments}
+          notice={notice}
+          initialTab="resources"
+        />
+      )}{" "}
+      {tab === "assessments" && (
+        <AdminMaterials
+          program={program}
+          assessments={assessments}
+          setAssessments={setAssessments}
+          notice={notice}
+          initialTab="assessments"
+        />
+      )}{" "}
+      {tab === "attendance" && (
+        <ProgramAttendance program={program} notice={notice} />
+      )}{" "}
+      {tab === "completion" && (
+        <ProgramCompletion program={program} notice={notice} />
+      )}{" "}
+      {qrTrainee && (
+        <TraineeQrCard
+          trainee={qrTrainee}
+          program={program}
+          close={() => setQrTrainee(null)}
+        />
       )}
     </>
   );
@@ -3765,23 +3843,32 @@ function Sessions({ data, notice }) {
           </button>
         }
       />
-      <div className="live">
-        <div>
-          <small>LIVE CHECK-IN</small>
-          <h3>Introduction and goals</h3>
-          <p>Community Seed Leadership · 03 Dec 2026 · Training room A</p>
+      {data.sessions.length > 0 && (
+        <div className="live">
+          <div>
+            <small>LIVE CHECK-IN</small>
+            <h3>Introduction and goals</h3>
+            <p>Community Seed Leadership · 03 Dec 2026 · Training room A</p>
+          </div>
+          <button
+            className="button"
+            onClick={() =>
+              notice("QR display is planned for the local session service.")
+            }
+          >
+            Display QR
+          </button>
         </div>
-        <button
-          className="button"
-          onClick={() =>
-            notice("QR display is planned for the local session service.")
-          }
-        >
-          Display QR
-        </button>
-      </div>
+      )}
       <div className="table">
-        <SessionRows rows={data.sessions} />
+        {data.sessions.length ? (
+          <SessionRows rows={data.sessions} />
+        ) : (
+          <Empty
+            title="No sessions yet"
+            text="Create a session to add dates, trainers, and attendance details."
+          />
+        )}
       </div>
     </>
   );
@@ -3831,37 +3918,26 @@ function Table({ title, description, rows }) {
   );
 }
 function MyPrograms({ data, initialId, notice }) {
-  const [selected, setSelected] = useState(
-    () =>
-      data.programs.find(
-        (program) => String(program.id) === String(initialId),
-      ) || null,
-  );
-  const [paying, setPaying] = useState(null);
+  const [selectedId, setSelectedId] = useState(initialId);
   const applied = data.programs
     .map((program) => ({
       program,
       application: data.applications.find(
-        (application) =>
-          application.program_id === program.id ||
-          application.program === program.title,
+        (application) => application.program_id === program.id,
       ),
     }))
-    .filter((item) => item.application);
-  if (paying)
-    return (
-      <ReusablePaidProgramPayment
-        program={paying.program}
-        application={paying.application}
-        notice={notice}
-        back={() => setPaying(null)}
-        onReapply={() => {
-          setPaying(null);
-          setSelected(paying.program);
-        }}
-        onPaid={() => setPaying(null)}
-      />
+    .filter(
+      (item) =>
+        item.application &&
+        ["approved", "accepted", "enrolled"].includes(
+          String(item.application.status || "").toLowerCase(),
+        ),
     );
+  const selected = applied.find(
+    ({ program, application }) =>
+      program.id === selectedId &&
+      ["Approved", "Accepted", "Enrolled"].includes(application.status),
+  )?.program;
   return (
     <>
       {selected ? (
@@ -3869,7 +3945,7 @@ function MyPrograms({ data, initialId, notice }) {
           program={selected}
           data={data}
           notice={notice}
-          back={() => setSelected(null)}
+          back={() => setSelectedId(null)}
         />
       ) : (
         <>
@@ -3877,21 +3953,11 @@ function MyPrograms({ data, initialId, notice }) {
           {applied.length ? (
             <div className="cards">
               {applied.map(({ program, application }) => {
-                const paid =
-                  String(program.program_type || "").toLowerCase() === "paid" &&
-                  Number(program.price_points || 0) > 0;
                 const approved = ["approved", "accepted", "enrolled"].includes(
                   String(application.status || "").toLowerCase(),
                 );
-                const rejected =
-                  String(application.status || "").toLowerCase() === "rejected";
-                const paidUnpaid = paid && !rejected && !application.paid_at;
-                const canOpen = paid ? Boolean(application.paid_at) : approved;
-                const label = paidUnpaid
-                  ? "Pending"
-                  : paid && application.paid_at
-                    ? "Open"
-                    : application.status;
+                const canOpen = approved;
+                const label = application.status;
                 return (
                   <article className="program-card" key={program.id}>
                     <div className="program-card-image">
@@ -3901,27 +3967,14 @@ function MyPrograms({ data, initialId, notice }) {
                         <span>{program.title[0]}</span>
                       )}
                       <span className="program-card-status">{label}</span>
-                      <span className="program-card-price">
-                        {paid
-                          ? `${Number(program.price_points)} points`
-                          : "Free"}
-                      </span>
                     </div>
                     <div>
                       <h3>{program.title}</h3>
                       <p>{program.description}</p>
-                      {paidUnpaid && (
-                        <button
-                          className="button primary"
-                          onClick={() => setPaying({ program, application })}
-                        >
-                          Apply
-                        </button>
-                      )}
                       {canOpen && (
                         <button
                           className="button"
-                          onClick={() => setSelected(program)}
+                          onClick={() => setSelectedId(program.id)}
                         >
                           Open
                         </button>
@@ -3939,138 +3992,6 @@ function MyPrograms({ data, initialId, notice }) {
     </>
   );
 }
-function LegacyPaidProgramPayment({
-  program,
-  application,
-  notice,
-  back,
-  onPaid,
-}) {
-  const amount = Number(program?.price_points || 0);
-  const [step, setStep] = useState("transfer");
-  const [password, setPassword] = useState("");
-  const [invoice, setInvoice] = useState(null);
-  const [slot, setSlot] = useState(() => Math.floor(Date.now() / 30000));
-  const [qr, setQr] = useState("");
-  const [paying, setPaying] = useState(false);
-
-  useEffect(() => {
-    const timer = setInterval(() => setSlot((s) => s + 1), 30000);
-    return () => clearInterval(timer);
-  }, []);
-
-  // Simple web3-style payment reference QR; expires/rotates every 30 seconds.
-  const qrValue = `myanseed:pay:${program.id}:${amount}:${slot}`;
-  useEffect(() => {
-    QRCode.toDataURL(qrValue, { width: 300, margin: 2 })
-      .then(setQr)
-      .catch(() => {});
-  }, [qrValue]);
-
-  const confirm = async () => {
-    if (!application) return;
-    setPaying(true);
-    try {
-      const response = await fetch(`/api/applications/${application.id}/pay`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ points: amount, password }),
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok)
-        return notice(body.error || "Could not pay for program");
-      setInvoice(body.invoice || { number: "INV-PENDING", amount });
-      setStep("invoice");
-      notice("Payment transferred.");
-    } catch {
-      notice("Could not pay for program");
-    } finally {
-      setPaying(false);
-    }
-  };
-
-  return (
-    <section className="detail-card paid-program-payment">
-      <h3>
-        {step === "transfer"
-          ? "Transfer"
-          : step === "confirm"
-            ? "Confirm transfer"
-            : "Invoice"}
-      </h3>
-      <p>
-        <b>{program.title}</b>
-      </p>
-      <p>
-        Pay <b>{amount} points</b> to the admin.
-      </p>
-      {step === "transfer" &&
-        (qr ? (
-          <div className="qr-code-display">
-            <img src={qr} alt="Payment QR" />
-          </div>
-        ) : (
-          <p className="empty">Generating QR...</p>
-        ))}
-      {step === "transfer" && (
-        <>
-          <p>
-            <small>Transfer the exact amount, then continue.</small>
-          </p>
-          <button className="button primary" onClick={() => setStep("confirm")}>
-            Continue
-          </button>
-        </>
-      )}
-      {step === "confirm" && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            confirm();
-          }}
-          className="profile-form"
-        >
-          <label>
-            Password
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              autoFocus
-            />
-          </label>
-          <button className="button primary" type="submit" disabled={paying}>
-            {paying ? "Transferring..." : "Confirm transfer"}
-          </button>
-        </form>
-      )}
-      {step === "invoice" && invoice && (
-        <div className="detail-card">
-          <p>
-            <b>{invoice.number}</b>
-          </p>
-          <p>
-            {invoice.amount} points transferred for {program.title}.
-          </p>
-          <button
-            className="button primary"
-            type="button"
-            onClick={() => window.location.reload()}
-          >
-            Open training
-          </button>
-        </div>
-      )}
-      {step !== "invoice" && (
-        <button className="button" type="button" onClick={back}>
-          Back
-        </button>
-      )}
-    </section>
-  );
-}
-
 function TraineeResults({ program }) {
   const [result, setResult] = useState(null);
   useEffect(() => {
@@ -4123,20 +4044,6 @@ function ProgramTabs({ program, data, notice }) {
   const [materials, setMaterials] = useState([]);
   const [assessments, setAssessments] = useState([]);
   const [trainers, setTrainers] = useState([]);
-  const [paying, setPaying] = useState(false);
-  const application = data.applications.find(
-    (a) =>
-      String(a.program_id) === String(program.id) ||
-      a.program === program.title,
-  );
-  const isPaidProgram =
-    program.program_type === "paid" && Number(program.price_points || 0) > 0;
-  const alreadyPaid = Boolean(application?.paid_at);
-  const paymentDue =
-    isPaidProgram &&
-    !alreadyPaid &&
-    application &&
-    ["Approved", "Accepted", "Enrolled"].includes(application.status);
   useEffect(() => {
     fetch(`/api/programs/${program.id}/trainers`)
       .then((r) => (r.ok ? r.json() : []))
@@ -4170,14 +4077,7 @@ function ProgramTabs({ program, data, notice }) {
   }));
   return (
     <>
-      {paying ? (
-        <ReusablePaidProgramPayment
-          program={program}
-          application={application}
-          notice={notice}
-          back={() => setPaying(false)}
-        />
-      ) : tab === "menu" ? (
+      {tab === "menu" ? (
         <div className="program-menu">
           <button onClick={() => setTab("overview")}>Overview</button>
           <button onClick={() => setTab("sessions")}>Sessions</button>
@@ -4221,27 +4121,6 @@ function ProgramTabs({ program, data, notice }) {
                 </p>
               ) : (
                 <p>No marked assessments</p>
-              )}
-              {paymentDue && (
-                <div className="pay-card">
-                  <h4>Program fee</h4>
-                  <p>
-                    This is a paid program. It costs{" "}
-                    <b>{Number(program.price_points)} points</b>.
-                  </p>
-                  <button
-                    className="button primary"
-                    onClick={() => setPaying(true)}
-                  >
-                    Pay {Number(program.price_points)} points
-                  </button>
-                </div>
-              )}
-              {isPaidProgram && alreadyPaid && (
-                <p>
-                  Program fee paid:{" "}
-                  <b>{Number(application.paid_points)} points</b>
-                </p>
               )}
             </div>
           )}
@@ -4536,6 +4415,16 @@ function Reports({ data }) {
       item.program === program.title ||
       String(item.program_id) === String(program.id),
   );
+  if (!data.programs.length)
+    return (
+      <>
+        <Intro title="Reports" />
+        <Empty
+          title="No programs to report on"
+          text="Reports will appear after a program has been created."
+        />
+      </>
+    );
   return (
     <>
       <Intro title="Reports" />
@@ -4553,6 +4442,20 @@ function Reports({ data }) {
             ))}
           </select>
         </label>
+        <div className="report-export-actions">
+          <a
+            className="button"
+            href={`/api/programs/${programId}/applications/export.csv`}
+          >
+            Download CSV
+          </a>
+          <a
+            className="button primary"
+            href={`/api/programs/${programId}/applications/export.xlsx`}
+          >
+            Download Excel
+          </a>
+        </div>
       </div>
       <div className="tabs">
         <button
@@ -4575,51 +4478,37 @@ function Reports({ data }) {
         </button>
       </div>
       {tab === "activity" && (
-        <div className="report-grid">
-          <div>
-            <span>Sessions</span>
-            <b>
-              {
-                data.sessions.filter(
-                  (session) => !program || session.program === program.title,
-                ).length
-              }
-            </b>
-          </div>
-          <div>
-            <span>Applications</span>
-            <b>{trainees.length}</b>
-          </div>
-          <div>
-            <span>Approved</span>
-            <b>
-              {trainees.filter((item) => item.status === "Approved").length}
-            </b>
-          </div>
-        </div>
+        <ReportDashboard program={program} applications={trainees} />
       )}
       {tab === "trainees" && (
         <div className="table">
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Organization</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {trainees.map((item) => (
-                <tr key={item.id}>
-                  <td>{item.name}</td>
-                  <td>{item.organization}</td>
-                  <td>
-                    <span className="status">{item.status}</span>
-                  </td>
+          {trainees.length ? (
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Organization</th>
+                  <th>Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {trainees.map((item) => (
+                  <tr key={item.id}>
+                    <td>{item.name}</td>
+                    <td>{item.organization}</td>
+                    <td>
+                      <span className="status">{item.status}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <Empty
+              title="No applicants yet"
+              text="Trainee applications for this program will appear here."
+            />
+          )}
         </div>
       )}
       {tab === "results" &&
@@ -4811,8 +4700,6 @@ function People({ role, notice }) {
   const [rows, setRows] = useState([]);
   const [qrTrainee, setQrTrainee] = useState(null);
   const [menuRow, setMenuRow] = useState(null);
-  const [mintRow, setMintRow] = useState(null);
-  const [mintAmount, setMintAmount] = useState("");
   const [trainerPrograms, setTrainerPrograms] = useState([]);
   const [assignProgram, setAssignProgram] = useState("");
   const [form, setForm] = useState({
@@ -4872,30 +4759,6 @@ function People({ role, notice }) {
     if (!response.ok)
       return notice(body.error || "Could not reset account password");
     notice(`Password reset for ${row.name}. Temporary password: myanseed1234!`);
-  };
-  const mintPoints = async (row) => {
-    const amount = Number(mintAmount);
-    if (!amount || amount <= 0)
-      return notice("Enter a whole number of points greater than zero");
-    const note = `Minted for ${row.name}`;
-    const response = await fetch("/api/admin/wallet/mint", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ traineeId: row.id, amount, note }),
-    });
-    const body = await response.json();
-    if (!response.ok) return notice(body.error || "Could not mint points");
-    setMintRow(null);
-    setMintAmount("");
-    notice(
-      `Minted ${amount.toLocaleString()} points to ${row.name}. ${
-        body.treasuryRemaining?.toLocaleString?.() ?? "0"
-      } remain in the admin treasury.`,
-    );
-    const refreshed = await fetch(
-      `/api/admin/${role === "trainer" ? "trainers" : "trainees"}`,
-    );
-    setRows(refreshed.ok ? await refreshed.json() : rows);
   };
   return (
     <>
@@ -4967,197 +4830,197 @@ function People({ role, notice }) {
         </select>
       </div>
       <div className="table">
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Organization</th>
-              <th>Account</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((row) => (
-              <tr key={row.id}>
-                <td>
-                  <b>{row.name}</b>
-                  <small>{row.public_id || row.email}</small>
-                </td>
-                <td>{row.organization}</td>
-                <td>
-                  {role === "trainee" && (
-                    <button
-                      className="button small"
-                      onClick={() => setQrTrainee(row)}
-                    >
-                      QR
-                    </button>
-                  )}{" "}
-                  {role === "trainer" ? (
-                    <span className="row-actions">
-                      <span className={`status ${row.is_active ? "dark" : ""}`}>
-                        {row.is_active ? "Active" : "Frozen"}
-                      </span>
+        {filtered.length ? (
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Organization</th>
+                <th>Account</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((row) => (
+                <tr key={row.id}>
+                  <td>
+                    <b>{row.name}</b>
+                    <small>{row.public_id || row.email}</small>
+                  </td>
+                  <td>{row.organization}</td>
+                  <td>
+                    {role === "trainee" && (
                       <button
                         className="button small"
-                        onClick={() =>
-                          setMenuRow(menuRow === row.id ? null : row.id)
-                        }
-                        aria-label={`Actions for ${row.name}`}
+                        onClick={() => setQrTrainee(row)}
                       >
-                        <MoreHorizontal size={17} />
+                        QR
                       </button>
-                      {menuRow === row.id && (
-                        <span className="row-action-menu trainer-profile-menu">
-                          <strong>{row.name}</strong>
-                          <small>{row.email}</small>
-                          <small>{row.organization || "No organization"}</small>
-                          <button
-                            className="button small"
-                            onClick={() => resetPassword(row)}
-                          >
-                            Reset password
-                          </button>
-                          <select
-                            value={assignProgram}
-                            onChange={(e) => setAssignProgram(e.target.value)}
-                          >
-                            <option value="">Assign to program</option>
-                            {trainerPrograms.map((program) => (
-                              <option key={program.id} value={program.id}>
-                                {program.title}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            className="button small"
-                            disabled={!assignProgram}
-                            onClick={async () => {
-                              const response = await fetch(
-                                `/api/programs/${assignProgram}/trainers`,
-                                {
-                                  method: "POST",
-                                  headers: {
-                                    "Content-Type": "application/json",
+                    )}{" "}
+                    {role === "trainer" ? (
+                      <span className="row-actions">
+                        <span
+                          className={`status ${row.is_active ? "dark" : ""}`}
+                        >
+                          {row.is_active ? "Active" : "Frozen"}
+                        </span>
+                        <button
+                          className="button small"
+                          onClick={() =>
+                            setMenuRow(menuRow === row.id ? null : row.id)
+                          }
+                          aria-label={`Actions for ${row.name}`}
+                        >
+                          <MoreHorizontal size={17} />
+                        </button>
+                        {menuRow === row.id && (
+                          <span className="row-action-menu trainer-profile-menu">
+                            <strong>{row.name}</strong>
+                            <small>{row.email}</small>
+                            <small>
+                              {row.organization || "No organization"}
+                            </small>
+                            <button
+                              className="button small"
+                              onClick={() => resetPassword(row)}
+                            >
+                              Reset password
+                            </button>
+                            <select
+                              value={assignProgram}
+                              onChange={(e) => setAssignProgram(e.target.value)}
+                            >
+                              <option value="">Assign to program</option>
+                              {trainerPrograms.map((program) => (
+                                <option key={program.id} value={program.id}>
+                                  {program.title}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              className="button small"
+                              disabled={!assignProgram}
+                              onClick={async () => {
+                                const response = await fetch(
+                                  `/api/programs/${assignProgram}/trainers`,
+                                  {
+                                    method: "POST",
+                                    headers: {
+                                      "Content-Type": "application/json",
+                                    },
+                                    body: JSON.stringify({ trainerId: row.id }),
                                   },
-                                  body: JSON.stringify({ trainerId: row.id }),
-                                },
-                              );
-                              const body = await response
-                                .json()
-                                .catch(() => ({}));
-                              notice(
-                                response.ok
-                                  ? "Trainer assigned"
-                                  : body.error || "Could not assign trainer",
-                              );
-                            }}
-                          >
-                            Assign
-                          </button>
-                          <button
-                            className="button small"
-                            onClick={async () => {
-                              const response = await fetch(
-                                `/api/admin/trainers/${row.id}/status`,
-                                {
-                                  method: "PATCH",
-                                  headers: {
-                                    "Content-Type": "application/json",
-                                  },
-                                  body: JSON.stringify({
-                                    active: !row.is_active,
-                                  }),
-                                },
-                              );
-                              if (!response.ok) {
+                                );
                                 const body = await response
                                   .json()
                                   .catch(() => ({}));
-                                return notice(
-                                  body.error ||
-                                    "Could not update trainer status",
+                                notice(
+                                  response.ok
+                                    ? "Trainer assigned"
+                                    : body.error || "Could not assign trainer",
                                 );
-                              }
-                              setRows(
-                                rows.map((item) =>
-                                  item.id === row.id
-                                    ? { ...item, is_active: !row.is_active }
-                                    : item,
-                                ),
-                              );
-                            }}
-                          >
-                            {row.is_active ? "Freeze" : "Restore"}
-                          </button>
-                          <button
-                            className="button small danger-button"
-                            onClick={async () => {
-                              if (!window.confirm(`Remove ${row.name}?`))
-                                return;
-                              const response = await fetch(
-                                `/api/admin/trainers/${row.id}`,
-                                { method: "DELETE" },
-                              );
-                              if (!response.ok)
-                                return notice("Could not remove trainer");
-                              setRows(
-                                rows.filter((item) => item.id !== row.id),
-                              );
-                            }}
-                          >
-                            Remove
-                          </button>
-                        </span>
-                      )}
-                    </span>
-                  ) : (
-                    <span className="row-actions">
-                      <span className="status dark">Active</span>
-                      <button
-                        className="button small"
-                        onClick={() =>
-                          setMenuRow(menuRow === row.id ? null : row.id)
-                        }
-                        aria-label={`Actions for ${row.name}`}
-                      >
-                        <MoreHorizontal size={17} />
-                      </button>
-                      {menuRow === row.id && (
-                        <span className="row-action-menu">
-                          <button
-                            className="button small"
-                            onClick={() => resetPassword(row)}
-                          >
-                            Reset password
-                          </button>
-                          <div className="row-mint">
-                            <label>
-                              Mint points
-                              <input
-                                type="number"
-                                min="1"
-                                value={mintAmount}
-                                onChange={(e) => setMintAmount(e.target.value)}
-                                placeholder="Points"
-                              />
-                            </label>
+                              }}
+                            >
+                              Assign
+                            </button>
                             <button
                               className="button small"
-                              onClick={() => mintPoints(row)}
-                              disabled={!mintAmount || Number(mintAmount) <= 0}
+                              onClick={async () => {
+                                const response = await fetch(
+                                  `/api/admin/trainers/${row.id}/status`,
+                                  {
+                                    method: "PATCH",
+                                    headers: {
+                                      "Content-Type": "application/json",
+                                    },
+                                    body: JSON.stringify({
+                                      active: !row.is_active,
+                                    }),
+                                  },
+                                );
+                                if (!response.ok) {
+                                  const body = await response
+                                    .json()
+                                    .catch(() => ({}));
+                                  return notice(
+                                    body.error ||
+                                      "Could not update trainer status",
+                                  );
+                                }
+                                setRows(
+                                  rows.map((item) =>
+                                    item.id === row.id
+                                      ? { ...item, is_active: !row.is_active }
+                                      : item,
+                                  ),
+                                );
+                              }}
                             >
-                              Mint
+                              {row.is_active ? "Freeze" : "Restore"}
                             </button>
-                          </div>
-                        </span>
-                      )}
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                            <button
+                              className="button small danger-button"
+                              onClick={async () => {
+                                if (!window.confirm(`Remove ${row.name}?`))
+                                  return;
+                                const response = await fetch(
+                                  `/api/admin/trainers/${row.id}`,
+                                  { method: "DELETE" },
+                                );
+                                if (!response.ok)
+                                  return notice("Could not remove trainer");
+                                setRows(
+                                  rows.filter((item) => item.id !== row.id),
+                                );
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </span>
+                        )}
+                      </span>
+                    ) : (
+                      <span className="row-actions">
+                        <span className="status dark">Active</span>
+                        <button
+                          className="button small"
+                          onClick={() =>
+                            setMenuRow(menuRow === row.id ? null : row.id)
+                          }
+                          aria-label={`Actions for ${row.name}`}
+                        >
+                          <MoreHorizontal size={17} />
+                        </button>
+                        {menuRow === row.id && (
+                          <span className="row-action-menu">
+                            <button
+                              className="button small"
+                              onClick={() => resetPassword(row)}
+                            >
+                              Reset password
+                            </button>
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <Empty
+            title={
+              rows.length
+                ? "No matching people"
+                : `No ${role === "trainer" ? "trainers" : "trainees"} yet`
+            }
+            text={
+              rows.length
+                ? "Try another search or group."
+                : "People will appear here when accounts are created."
+            }
+          />
+        )}
       </div>
       {qrTrainee && (
         <AccountQrCard account={qrTrainee} close={() => setQrTrainee(null)} />
@@ -5165,91 +5028,189 @@ function People({ role, notice }) {
     </>
   );
 }
-function Browse({ data, account, notice, go, openProgram }) {
+function RegistrationQuestionField({ question, value, onChange }) {
+  const prompt = question.prompt + (question.is_required ? " *" : "");
+  if (question.field_type === "long_text") {
+    return (
+      <label>
+        {prompt}
+        <textarea
+          required={question.is_required}
+          value={value || ""}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </label>
+    );
+  }
+  if (["single_choice", "dropdown"].includes(question.field_type)) {
+    return (
+      <label>
+        {prompt}
+        <select
+          required={question.is_required}
+          value={value || ""}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          <option value="">Select</option>
+          {(question.options || []).map((option) => (
+            <option key={option.id} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  if (question.field_type === "multiple_choice") {
+    const selectedValues = Array.isArray(value) ? value : [];
+    return (
+      <fieldset className="registration-checkbox-field">
+        <legend>{prompt}</legend>
+        {(question.options || []).map((option, index) => (
+          <label key={option.id}>
+            <input
+              type="checkbox"
+              required={
+                question.is_required && index === 0 && !selectedValues.length
+              }
+              checked={selectedValues.includes(option.value)}
+              onChange={(event) =>
+                onChange(
+                  event.target.checked
+                    ? [...selectedValues, option.value]
+                    : selectedValues.filter((item) => item !== option.value),
+                )
+              }
+            />
+            {option.label}
+          </label>
+        ))}
+      </fieldset>
+    );
+  }
+  return (
+    <label>
+      {prompt}
+      <input
+        type={
+          question.field_type === "number"
+            ? "number"
+            : question.field_type === "date"
+              ? "date"
+              : "text"
+        }
+        required={question.is_required}
+        value={value || ""}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
+function Browse({ data, set, account, notice, go, openProgram }) {
   const [selected, setSelected] = useState(null);
   const [reason, setReason] = useState("");
-  const [payingBrowse, setPayingBrowse] = useState(null);
-  const [balance, setBalance] = useState(null);
-  useEffect(() => {
-    fetch("/api/wallet")
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body) => {
-        if (body) setBalance(Number(body.balance) || 0);
-      })
-      .catch(() => {});
-  }, [account?.id]);
+  const [registration, setRegistration] = useState(null);
+  const [registrationLoading, setRegistrationLoading] = useState(false);
+  const [answers, setAnswers] = useState({});
+  const [applyError, setApplyError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [withdrawingId, setWithdrawingId] = useState(null);
+  const withdraw = async (application) => {
+    if (
+      !window.confirm(
+        "Withdraw this pending application? You can apply again later if registration is open.",
+      )
+    )
+      return;
+    setWithdrawingId(application.id);
+    try {
+      const response = await fetch(
+        `/api/my/applications/${application.id}/withdraw`,
+        { method: "POST" },
+      );
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        notice(body.error || "Could not withdraw application.");
+        return;
+      }
+      set({
+        ...data,
+        applications: [
+          ...data.applications.filter((item) => item.id !== application.id),
+          { ...application, status: "Withdrawn" },
+        ],
+      });
+      notice("Application withdrawn.");
+    } catch {
+      notice(
+        "Could not withdraw application. Check your connection and retry.",
+      );
+    } finally {
+      setWithdrawingId(null);
+    }
+  };
+  const startApplication = async (program) => {
+    setSelected(program);
+    setReason("");
+    setAnswers({});
+    setRegistration(null);
+    setApplyError("");
+    setRegistrationLoading(true);
+    try {
+      const response = await fetch(`/api/programs/${program.id}/register`);
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || "Could not load form");
+      setRegistration(body);
+    } catch (error) {
+      setApplyError(error.message || "Could not load registration form.");
+    } finally {
+      setRegistrationLoading(false);
+    }
+  };
   const submit = async (e) => {
     e.preventDefault();
-    const response = await fetch("/api/applications", {
+    if (!selected || !registration) return;
+    setSubmitting(true);
+    const response = await fetch(`/api/programs/${selected.id}/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ programId: selected.id, reason }),
+      body: JSON.stringify({ reason, answers }),
     });
-    const body = await response.json();
-    if (!response.ok) return notice(body.error || "Could not apply.");
-    const submitted = {
-      ...(body.application || {}),
-      program_id: selected.id,
-      status: body.application?.status || "Pending",
-    };
-    const submittedProgram = selected;
+    const body = await response.json().catch(() => ({}));
+    setSubmitting(false);
+    if (!response.ok) return setApplyError(body.error || "Could not apply.");
     setSelected(null);
     setReason("");
-    if (
-      String(submittedProgram.program_type || "").toLowerCase() === "paid" &&
-      Number(submittedProgram.price_points || 0) > 0
-    ) {
-      setPayingBrowse({ p: submittedProgram, applied: submitted });
-      return;
-    }
+    setRegistration(null);
+    setAnswers({});
     notice("Application sent.");
     window.location.reload();
   };
-  return payingBrowse ? (
-    <ReusablePaidProgramPayment
-      program={payingBrowse.p}
-      application={payingBrowse.applied}
-      notice={notice}
-      back={() => setPayingBrowse(null)}
-      onReapply={() => {
-        setPayingBrowse(null);
-        setSelected(payingBrowse.p);
-        setReason("");
-      }}
-      onPaid={() => setPayingBrowse(null)}
-    />
-  ) : (
+  return (
     <>
       <div className="explore-heading">
         <Intro title="Explore" />
-        {balance !== null && (
-          <span className="explore-balance">{balance} points</span>
-        )}
       </div>
       <div className="cards">
         {data.programs
           .filter((p) => p.status === "Published")
           .map((p) => {
             const applied = data.applications.find(
-              (a) => a.program_id === p.id || a.program === p.title,
+              (a) => a.program_id === p.id,
             );
-            const paid =
-              String(p.program_type || "").toLowerCase() === "paid" &&
-              Number(p.price_points || 0) > 0;
             const approved =
               applied &&
               ["approved", "accepted", "enrolled"].includes(
                 String(applied.status || "").toLowerCase(),
               );
-            const rejected =
-              String(applied?.status || "").toLowerCase() === "rejected";
-            const paidUnpaid = paid && !rejected && !applied?.paid_at;
-            const canOpen = paid ? Boolean(applied?.paid_at) : approved;
-            const label = paidUnpaid
-              ? "Pending"
-              : paid && applied?.paid_at
-                ? "Open"
-                : p.status || "Published";
+            const rejected = [
+              "Rejected",
+              "Withdrawn",
+              "Needs changes",
+            ].includes(applied?.status);
+            const canOpen = approved;
+            const label = applied?.status || p.status;
             return (
               <article className="program-card" key={p.id}>
                 <div className="program-card-image">
@@ -5259,28 +5220,11 @@ function Browse({ data, account, notice, go, openProgram }) {
                     <span>{p.title[0]}</span>
                   )}
                   <span className="program-card-status">{label}</span>
-                  <span className="program-card-price">
-                    {paid ? `${Number(p.price_points)} points` : "Free"}
-                  </span>
                 </div>
                 <div>
                   <h3>{p.title}</h3>
                   <p>{p.description}</p>
-                  {paidUnpaid ? (
-                    <button
-                      className="button primary"
-                      onClick={() => {
-                        if (!applied) {
-                          setSelected(p);
-                          setReason("");
-                        } else {
-                          setPayingBrowse({ p, applied });
-                        }
-                      }}
-                    >
-                      Apply
-                    </button>
-                  ) : canOpen ? (
+                  {canOpen ? (
                     <button
                       className="button"
                       onClick={() =>
@@ -5295,21 +5239,22 @@ function Browse({ data, account, notice, go, openProgram }) {
                       Open
                     </button>
                   ) : applied && !rejected ? (
-                    <button
-                      className="button"
-                      onClick={() =>
-                        notice("Application pending admin approval.")
-                      }
-                    >
-                      Pending
-                    </button>
+                    <div className="application-pending-actions">
+                      <span className="status">Pending review</span>
+                      <button
+                        className="button small"
+                        disabled={withdrawingId === applied.id}
+                        onClick={() => withdraw(applied)}
+                      >
+                        {withdrawingId === applied.id
+                          ? "Withdrawing…"
+                          : "Withdraw"}
+                      </button>
+                    </div>
                   ) : (
                     <button
                       className="button primary"
-                      onClick={() => {
-                        setSelected(p);
-                        setReason("");
-                      }}
+                      onClick={() => startApplication(p)}
                     >
                       Apply
                     </button>
@@ -5318,10 +5263,16 @@ function Browse({ data, account, notice, go, openProgram }) {
               </article>
             );
           })}
+        {!data.programs.some((program) => program.status === "Published") && (
+          <Empty
+            title="No programs available"
+            text="Published programs will appear here when they are open for browsing."
+          />
+        )}
       </div>
       {selected && (
         <div className="modal-backdrop">
-          <form className="modal-card" onSubmit={submit}>
+          <form className="modal-card apply-modal" onSubmit={submit}>
             <button
               type="button"
               className="modal-close"
@@ -5332,16 +5283,54 @@ function Browse({ data, account, notice, go, openProgram }) {
             </button>
             <h3>Apply</h3>
             <strong>{selected.title}</strong>
-            <label>
-              Reason
-              <textarea
-                required
-                rows="4"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </label>
-            <button className="button primary">Send</button>
+            {registrationLoading ? (
+              <p role="status">Loading registration form…</p>
+            ) : registration ? (
+              <>
+                {registration.questions.map((question) => (
+                  <RegistrationQuestionField
+                    key={question.id}
+                    question={question}
+                    value={answers[question.id]}
+                    onChange={(value) =>
+                      setAnswers((current) => ({
+                        ...current,
+                        [question.id]: value,
+                      }))
+                    }
+                  />
+                ))}
+                <label>
+                  Reason for joining
+                  <textarea
+                    rows="3"
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                  />
+                </label>
+                {applyError && (
+                  <p className="apply-error" role="alert">
+                    {applyError}
+                  </p>
+                )}
+                <button className="button primary" disabled={submitting}>
+                  {submitting ? "Sending…" : "Send application"}
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="apply-error" role="alert">
+                  {applyError || "Registration form could not be loaded."}
+                </p>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => startApplication(selected)}
+                >
+                  Retry
+                </button>
+              </>
+            )}
           </form>
         </div>
       )}
@@ -5403,6 +5392,7 @@ function MaterialsTabs({ program, materials, assessments, mode = "all" }) {
     mode === "resources" ? "files" : mode === "assessments" ? "tests" : "files",
   );
   const [selected, setSelected] = useState(null);
+  const [previewMaterial, setPreviewMaterial] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [responses, setResponses] = useState({});
   const [saving, setSaving] = useState(false);
@@ -5510,19 +5500,33 @@ function MaterialsTabs({ program, materials, assessments, mode = "all" }) {
                     {material.uploaded_by || "Unknown"}
                   </small>
                 </span>
-                <a
-                  className="button small"
-                  href={`/api/materials/${material.id}/download`}
-                  download
-                >
-                  Download
-                </a>
+                <div className="material-actions">
+                  <button
+                    className="button small"
+                    onClick={() => setPreviewMaterial(material)}
+                  >
+                    Preview
+                  </button>
+                  <a
+                    className="button small"
+                    href={`/api/materials/${material.id}/download`}
+                    download
+                  >
+                    Download
+                  </a>
+                </div>
               </div>
             ))
           ) : (
             <Empty title="No files" />
           )}
         </div>
+      )}
+      {previewMaterial && (
+        <ResourcePreview
+          material={previewMaterial}
+          onClose={() => setPreviewMaterial(null)}
+        />
       )}
       {["tests", "evaluations", "feedback"].includes(subtab) &&
         !selected &&
@@ -5708,13 +5712,100 @@ function MaterialsTabs({ program, materials, assessments, mode = "all" }) {
     </>
   );
 }
+function ResourcePreview({ material, onClose }) {
+  const filename =
+    material.display_name || material.original_name || "Resource";
+  const ext = filename.split(".").pop()?.toLowerCase();
+  const browserPreviewable = [
+    "pdf",
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "webp",
+    "txt",
+  ].includes(ext);
+  return (
+    <div className="resource-preview-backdrop" onMouseDown={onClose}>
+      <section
+        aria-label={`Preview ${filename}`}
+        aria-modal="true"
+        className="resource-preview"
+        onMouseDown={(event) => event.stopPropagation()}
+        role="dialog"
+      >
+        <header className="resource-preview-header">
+          <div>
+            <h2>{filename}</h2>
+            <small>
+              {material.author_name ||
+                material.uploaded_by ||
+                "Resource preview"}
+            </small>
+          </div>
+          <div className="material-actions">
+            <a
+              className="button small"
+              download
+              href={`/api/materials/${material.id}/download`}
+            >
+              Download
+            </a>
+            <button
+              aria-label="Close preview"
+              className="button small"
+              onClick={onClose}
+            >
+              Close
+            </button>
+          </div>
+        </header>
+        {browserPreviewable ? (
+          <iframe
+            className="resource-preview-frame"
+            src={`/api/materials/${material.id}/preview`}
+            title={`Preview of ${filename}`}
+          />
+        ) : (
+          <div className="resource-preview-unavailable">
+            <h3>Preview unavailable</h3>
+            <p>This file type may need to be downloaded to view.</p>
+            <a
+              className="button primary"
+              download
+              href={`/api/materials/${material.id}/download`}
+            >
+              Download resource
+            </a>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
 function ProgramMaterials({ program, notice }) {
   const [materials, setMaterials] = useState([]);
   const [file, setFile] = useState(null);
-  const load = () =>
-    fetch(`/api/programs/${program.id}/materials`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then(setMaterials);
+  const [previewMaterial, setPreviewMaterial] = useState(null);
+  const load = async () => {
+    try {
+      const response = await fetch(`/api/programs/${program.id}/materials`);
+      if (!response.ok) {
+        notice("Could not refresh the resource list.");
+        return false;
+      }
+      const rows = await response.json();
+      if (!Array.isArray(rows)) {
+        notice("Could not refresh the resource list.");
+        return false;
+      }
+      setMaterials(rows);
+      return true;
+    } catch {
+      notice("Could not refresh the resource list.");
+      return false;
+    }
+  };
   useEffect(() => {
     load();
   }, [program.id]);
@@ -5729,27 +5820,40 @@ function ProgramMaterials({ program, notice }) {
       },
       body: file,
     });
-    const raw = await response.text();
-    let body = {};
-    try {
-      body = JSON.parse(raw);
-    } catch {}
+    const body = await response.json().catch(() => ({}));
     if (!response.ok) return notice(body.error || "Upload failed");
+    e.target.reset();
     setFile(null);
-    load();
-    notice("Uploaded");
+    if (body.id)
+      setMaterials((current) => [
+        body,
+        ...current.filter((item) => item.id !== body.id),
+      ]);
+    const refreshed = await load();
+    if (body.id)
+      setMaterials((current) =>
+        current.some((item) => item.id === body.id)
+          ? current
+          : [body, ...current],
+      );
+    notice(
+      refreshed
+        ? "Uploaded"
+        : "Uploaded, but the resource list could not refresh. Try reloading.",
+    );
   };
   const remove = async (id) => {
     const response = await fetch(`/api/materials/${id}`, { method: "DELETE" });
     if (!response.ok) return notice("Could not remove file");
-    load();
-    notice("Removed");
+    notice(
+      (await load()) ? "Removed" : "Removed, but the list could not refresh.",
+    );
   };
   return (
     <>
-      <form className="profile-form" onSubmit={upload}>
+      <form className="resource-upload" onSubmit={upload}>
         <label>
-          File
+          Upload resource
           <input
             type="file"
             required
@@ -5759,26 +5863,51 @@ function ProgramMaterials({ program, notice }) {
         </label>
         <button className="button primary">Upload file</button>
       </form>
-      <div className="material-list">
+      <div className="material-list resource-card-grid">
         {materials.length ? (
           materials.map((item) => (
-            <div className="material-row" key={item.id}>
+            <article className="material-row resource-card" key={item.id}>
               <span>
                 {item.original_name}
                 <small>
                   {item.session_title || "Program files"} · Uploaded by{" "}
-                  {item.uploaded_by || "Unknown"}
+                  {item.uploaded_by || item.author_name || "You"}
                 </small>
               </span>
-              <button className="link" onClick={() => remove(item.id)}>
-                Remove
-              </button>
-            </div>
+              <div className="material-actions">
+                <button
+                  className="button small"
+                  aria-label={`Preview ${item.original_name}`}
+                  onClick={() => setPreviewMaterial(item)}
+                >
+                  <Eye aria-hidden="true" size={16} />
+                  Preview
+                </button>
+                <a
+                  className="button small"
+                  download
+                  href={`/api/materials/${item.id}/download`}
+                  aria-label={`Download ${item.original_name}`}
+                >
+                  <Download aria-hidden="true" size={16} />
+                  Download
+                </a>
+                <button className="link" onClick={() => remove(item.id)}>
+                  Remove
+                </button>
+              </div>
+            </article>
           ))
         ) : (
           <Empty title="No files" />
         )}
       </div>
+      {previewMaterial && (
+        <ResourcePreview
+          material={previewMaterial}
+          onClose={() => setPreviewMaterial(null)}
+        />
+      )}
     </>
   );
 }
@@ -6309,6 +6438,17 @@ function StaffWorkspace({ screen }) {
       .toLowerCase()
       .includes(query.toLowerCase()),
   );
+  const attendanceRows = visibleRows.filter((row) => {
+    if (
+      screen === "missing" &&
+      ["Present", "Excused"].includes(row.attendance_state)
+    )
+      return false;
+    if (attendanceFilter === "all") return true;
+    if (attendanceFilter === "not-arrived")
+      return ["Upcoming", "Unmarked"].includes(row.attendance_state);
+    return row.attendance_state.toLowerCase() === attendanceFilter;
+  });
   const todayKey = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Yangon",
   }).format(new Date());
@@ -6437,54 +6577,46 @@ function StaffWorkspace({ screen }) {
             embedded
           />
           <div className="list-stack">
-            {visibleRows
-              .filter((row) => {
-                if (
-                  screen === "missing" &&
-                  ["Present", "Excused"].includes(row.attendance_state)
-                )
-                  return false;
-                if (attendanceFilter === "all") return true;
-                if (attendanceFilter === "not-arrived")
-                  return ["Upcoming", "Unmarked"].includes(
-                    row.attendance_state,
-                  );
-                return row.attendance_state.toLowerCase() === attendanceFilter;
-              })
-              .map((row) => (
-                <article
-                  className="detail-card staff-participant-row"
-                  key={row.trainee_id}
-                >
-                  <b>{row.name}</b>
-                  <span>
-                    {row.public_id} · {row.phone}
-                  </span>
-                  <small>
-                    {row.attendance_state}
-                    {row.checked_in_at
-                      ? ` · ${new Date(row.checked_in_at).toLocaleTimeString()}`
-                      : ""}{" "}
-                    {row.source ? `· ${row.source}` : ""}
-                  </small>
-                  <div>
+            {attendanceRows.map((row) => (
+              <article
+                className="detail-card staff-participant-row"
+                key={row.trainee_id}
+              >
+                <b>{row.name}</b>
+                <span>
+                  {row.public_id} · {row.phone}
+                </span>
+                <small>
+                  {row.attendance_state}
+                  {row.checked_in_at
+                    ? ` · ${new Date(row.checked_in_at).toLocaleTimeString()}`
+                    : ""}{" "}
+                  {row.source ? `· ${row.source}` : ""}
+                </small>
+                <div>
+                  <button
+                    className="button small"
+                    onClick={() => record(row.trainee_id)}
+                  >
+                    Present
+                  </button>
+                  {row.attendance_state !== "Excused" && (
                     <button
                       className="button small"
-                      onClick={() => record(row.trainee_id)}
+                      onClick={() => record(row.trainee_id, "excused")}
                     >
-                      Present
+                      Excused
                     </button>
-                    {row.attendance_state !== "Excused" && (
-                      <button
-                        className="button small"
-                        onClick={() => record(row.trainee_id, "excused")}
-                      >
-                        Excused
-                      </button>
-                    )}
-                  </div>
-                </article>
-              ))}
+                  )}
+                </div>
+              </article>
+            ))}
+            {selected && rows.length > 0 && attendanceRows.length === 0 && (
+              <Empty
+                title="No matching participants"
+                text="No participants match the current search and attendance filter."
+              />
+            )}
           </div>
           <button className="button primary" onClick={closeAttendance}>
             Close and submit attendance
@@ -6523,11 +6655,25 @@ function Simple({ title, text, button, notice }) {
     </>
   );
 }
-function Empty({ title }) {
+function Empty({ title, text, actionLabel, onAction, compact = false }) {
   return (
-    <div className="empty">
-      <CheckCircle2 size={22} />
+    <div
+      className={`empty-state${compact ? " empty-state-compact" : ""}`}
+      role="status"
+    >
+      <span className="empty-state-icon" aria-hidden="true">
+        <Inbox size={30} strokeWidth={1.7} />
+      </span>
       <h3>{title}</h3>
+      <p>
+        {text ||
+          "There’s nothing here yet. New items will appear here when available."}
+      </p>
+      {actionLabel && onAction && (
+        <button className="button primary" onClick={onAction}>
+          {actionLabel}
+        </button>
+      )}
     </div>
   );
 }
@@ -6842,6 +6988,7 @@ function FormBuilder({
 }
 function ProgramAttendance({ program, notice }) {
   const [screen, setScreen] = useState("scan");
+  const [signatureSheetsOpen, setSignatureSheetsOpen] = useState(false);
   const [rows, setRows] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [sessionId, setSessionId] = useState("");
@@ -6878,7 +7025,22 @@ function ProgramAttendance({ program, notice }) {
         <button className="button" onClick={() => setScreen("record")}>
           Records
         </button>
+        <button
+          className="button"
+          disabled={!sessionId}
+          onClick={() => setSignatureSheetsOpen(true)}
+        >
+          Print session sheet
+        </button>
       </div>
+      {signatureSheetsOpen && (
+        <SignatureSheets
+          session={sessions.find(
+            (item) => String(item.id) === String(sessionId),
+          )}
+          onClose={() => setSignatureSheetsOpen(false)}
+        />
+      )}
       <AttendanceScanner sessionId={sessionId} close={load} embedded />
     </>
   ) : (
@@ -7089,6 +7251,7 @@ function TrainerWorkspace({ initialScreen = "programs" }) {
   const [sessions, setSessions] = useState([]);
   const [selected, setSelected] = useState(null);
   const [materials, setMaterials] = useState([]);
+  const [previewMaterial, setPreviewMaterial] = useState(null);
   const [assessments, setAssessments] = useState([]);
   const [assessmentDraft, setAssessmentDraft] = useState({
     title: "",
@@ -7224,60 +7387,74 @@ function TrainerWorkspace({ initialScreen = "programs" }) {
       {screen === "programs" && (
         <>
           <Intro title="My programs" />
-          <div className="program-card-grid">
-            {programs.map((program) => (
-              <article className="program-card" key={program.id}>
-                <div className="program-card-image">
-                  {program.cover_file_key ? (
-                    <img src={`/api/programs/${program.id}/cover`} alt="" />
-                  ) : (
-                    <span>{program.title[0]}</span>
-                  )}
-                </div>
-                <div className="program-card-body">
-                  <h3>{program.title}</h3>
-                  <p>{program.description}</p>
-                  <button
-                    className="button primary"
-                    onClick={() => {
-                      setSelected(program);
-                      setForm({
-                        title: "",
-                        startsAt: "",
-                        endsAt: "",
-                        location: "",
-                      });
-                      setScreen("create");
-                    }}
-                  >
-                    Create session
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
+          {programs.length ? (
+            <div className="program-card-grid">
+              {programs.map((program) => (
+                <article className="program-card" key={program.id}>
+                  <div className="program-card-image">
+                    {program.cover_file_key ? (
+                      <img src={`/api/programs/${program.id}/cover`} alt="" />
+                    ) : (
+                      <span>{program.title[0]}</span>
+                    )}
+                  </div>
+                  <div className="program-card-body">
+                    <h3>{program.title}</h3>
+                    <p>{program.description}</p>
+                    <button
+                      className="button primary"
+                      onClick={() => {
+                        setSelected(program);
+                        setForm({
+                          title: "",
+                          startsAt: "",
+                          endsAt: "",
+                          location: "",
+                        });
+                        setScreen("create");
+                      }}
+                    >
+                      Create session
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <Empty
+              title="No assigned programs"
+              text="Programs assigned to you will appear here."
+            />
+          )}
         </>
       )}
       {screen === "sessions" && (
         <>
           <Intro title="My sessions" />
           <div className="session-card-list">
-            {sessions.map((session) => (
-              <button
-                className="session-card editable-session-card"
-                key={session.id}
-                onClick={() => editSession(session)}
-              >
-                <div>
-                  <h3>{session.title}</h3>
-                  <p>
-                    {session.program} ·{" "}
-                    {new Date(session.starts_at).toLocaleString()}
-                  </p>
-                </div>
-                <span>›</span>
-              </button>
-            ))}
+            {sessions.length ? (
+              sessions.map((session) => (
+                <button
+                  className="session-card editable-session-card"
+                  key={session.id}
+                  onClick={() => editSession(session)}
+                >
+                  <div>
+                    <h3>{session.title}</h3>
+                    <p>
+                      {session.program} ·{" "}
+                      {new Date(session.starts_at).toLocaleString()}
+                    </p>
+                  </div>
+                  <span>›</span>
+                </button>
+              ))
+            ) : (
+              <Empty
+                title="No sessions yet"
+                text="Sessions for your assigned programs will appear here."
+              />
+            )}
           </div>
         </>
       )}
@@ -7361,26 +7538,51 @@ function TrainerWorkspace({ initialScreen = "programs" }) {
             <div className="material-list trainer-material-list">
               {materials.length ? (
                 materials.map((item) => (
-                  <a
-                    className="material-row material-card"
-                    href={`/api/materials/${item.id}/download`}
-                    key={item.id}
-                  >
+                  <div className="material-row material-card" key={item.id}>
                     <span>
                       {item.display_name || item.original_name}
                       <small>{item.author_name || item.license || ""}</small>
                     </span>
-                    <small>Uploaded by {item.uploaded_by}</small>
-                  </a>
+                    <div className="material-actions">
+                      <button
+                        className="button small"
+                        onClick={() => setPreviewMaterial(item)}
+                      >
+                        Preview
+                      </button>
+                      <a
+                        className="button small"
+                        download
+                        href={`/api/materials/${item.id}/download`}
+                      >
+                        Download
+                      </a>
+                    </div>
+                  </div>
                 ))
               ) : (
                 <Empty title="No materials" />
               )}
             </div>
           ) : (
-            <Empty title="Select a program" />
+            <Empty
+              title={
+                programs.length ? "Select a program" : "No assigned programs"
+              }
+              text={
+                programs.length
+                  ? "Choose a program to view its resources."
+                  : "Resources will appear here when a program is assigned to you."
+              }
+            />
           )}
         </>
+      )}
+      {previewMaterial && (
+        <ResourcePreview
+          material={previewMaterial}
+          onClose={() => setPreviewMaterial(null)}
+        />
       )}
       {screen === "assessments" && (
         <>
@@ -7452,7 +7654,16 @@ function TrainerWorkspace({ initialScreen = "programs" }) {
               <TrainerAssessmentView assessments={assessments} />
             </>
           ) : (
-            <Empty title="Select a program" />
+            <Empty
+              title={
+                programs.length ? "Select a program" : "No assigned programs"
+              }
+              text={
+                programs.length
+                  ? "Choose a program to view its assessments."
+                  : "Assessments will appear here when a program is assigned to you."
+              }
+            />
           )}
         </>
       )}
@@ -7515,4 +7726,5 @@ function TrainerWorkspace({ initialScreen = "programs" }) {
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+const root = document.getElementById("root");
+if (root) createRoot(root).render(<App />);

@@ -1,0 +1,57 @@
+{
+  "title": "Program registration",
+  "description": "",
+  "questions": [
+    {
+      "fieldType": "single_choice",
+      "prompt": "Gender",
+      "required": true,
+      "options": ["Male", "Female"]
+    },
+    {
+      "fieldType": "short_text",
+      "prompt": "Organization",
+      "required": true
+    },
+    {
+      "fieldType": "short_text",
+      "prompt": "Position (optional)",
+      "required": false
+    },
+    {
+      "fieldType": "long_text",
+      "prompt": "Expertise",
+      "required": true
+    },
+    {
+      "fieldType": "number",
+      "prompt": "Age",
+      "required": true
+    },
+    {
+      "fieldType": "short_text",
+      "prompt": "Full name",
+      "required": true
+    },
+    {
+      "fieldType": "short_text",
+      "prompt": "Viber phone",
+      "required": true
+    },
+    {
+      "fieldType": "short_text",
+      "prompt": "Email",
+      "required": true
+    },
+    {
+      "fieldType": "short_text",
+      "prompt": "Telegram username",
+      "required": true
+    },
+    {
+      "fieldType": "long_text",
+      "prompt": "Interested in ...",
+      "required": true
+    }
+  ]
+}

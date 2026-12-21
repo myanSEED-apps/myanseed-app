@@ -1,5 +1,133 @@
 # Progress tracker
 
+## Slice 0.0.186
+
+Added CI for formatting, server tests, all Vitest UI tests, and production build on pull requests and pushes to `main`. Added Cloudflare Worker deployment after successful verification on `main` and manual dispatch on `main`. Requires the `CLOUDFLARE_API_TOKEN` secret. Database migration is excluded. Local workflow validation, GitHub Actions execution, and live deployment are unverified.
+
+## Slice 0.0.185
+
+Moved generation into session Attendance, changed the snapshot query to enrolled participants, and scoped sheet history to a session. Updated the existing database migration for session association and adjusted coordinator navigation. `npm test`, the focused signature-sheet UI test, production build, formatting, server syntax, and diff checks pass; live migration and phone/print behavior remain unverified.
+
+## Slice 0.0.184
+
+Implemented signature sheet snapshots, enrolled-participant field mapping, paginated print layout, coordinator QR upload and protected scan viewing. Added route/field/upload and UI flow coverage. Live phone scanning and physical printing remain unverified.
+
+## Slice 0.0.183
+
+- Moved the complete dashboard and CSV/Excel exports to Reports; removed all chart and registration response content from Applications. Added profile organization fallback and a real dependency-free `.xlsx` workbook export alongside CSV, both containing dynamic registration-answer columns. `npm test`, targeted UI tests, camera tests, build, formatting, server syntax, generated-workbook ZIP validation, and diff checks pass; live database export and browser visual rendering remain unverified.
+
+## Slice 0.0.182
+
+- Removed the duplicate seven-day submission line chart, leaving one daily bar chart. Expanded the application CSV with dynamic registration-question columns and latest-submission answers; added CSV escaping, formula neutralization, ISO timestamps, and export tests. Targeted UI tests, npm test, camera tests, build, format check, server syntax, and diff check pass; live database export and browser visual rendering remain unverified.
+
+## Slice 0.0.181
+
+- Removed the application status pie from the program Applications screen and moved analytics into Reports. Reports now shows application KPIs, gender distribution, and organization, position, and other registration response bars using latest submitted registration answers. Added trainee withdrawal for owned pending applications with an API status guard and Explore action. Targeted UI tests, npm test, camera tests, build, format check, server syntax, and diff check pass; live database behavior and browser visual rendering remain unverified.
+
+## Slice 0.0.180
+
+- Added a status pie chart with totals and a seven-day submission column chart alongside the existing status bars and line trend. Added a UI regression assertion for chart presence and accessible labels. npm test, targeted UI tests, camera tests, build, format check, server syntax, and diff check pass; browser visual verification remains unverified.
+
+## Slice 0.0.179
+
+- Moved the question editor under the selected question when Edit is clicked, kept Add question below the list, and changed the drag handle to a vertical three-dot icon. npm test, build, format check, server syntax, and diff check pass; browser interaction remains unverified.
+
+## Slice 0.0.178
+
+- Moved registration defaults to JSON, restored inline question editing below the list, moved Publish to the bottom, added a cover-image banner with a left white fade, and filtered My programs to approved/accepted/enrolled applications. npm test, build, format check, server syntax, and diff check pass; live and browser verification remain unverified.
+
+## Slice 0.0.177
+
+- Moved the default registration definition into server/default-registration-form.json, placed the editor below the question list and Publish at the bottom, added the cover image with a left white fade to the program banner, and filtered My programs to approved/accepted/enrolled applications. npm test, build, format check, server syntax, and diff check pass; live/browser verification remains unverified.
+
+## Slice 0.0.176
+
+- Replaced inline question editing with a drawer overlay and close/cancel actions. Added separate editable choice rows with add/remove controls. Default Gender is a single-choice question with Male and Female options; matching legacy default forms are upgraded through a new published version while preserving the old version. Automated verification recorded after implementation; live database and browser behavior remain unverified.
+
+## Slice 0.0.175
+
+- Connected Explore Apply to the published registration form, rendered its field types and requiredness in a scrollable modal, and submitted through the versioned registration endpoint. Added loading, retry, and error states. npm test, build, format check, server syntax, and diff check pass; live/browser submission remains unverified.
+
+## Slice 0.0.174
+
+- Added optimistic visibility for successful resource uploads and converted the admin resource list into responsive cards with icon-labeled Preview and Download actions. npm test, build, format check, server syntax, and diff check pass; live upload and browser preview remain unverified.
+
+## Slice 0.0.173
+
+- Removed the later desktop dock layout rule that overrode the hide declaration. The compact quick-navigation dock remains mobile-only; desktop uses the hamburger-controlled sidebar. npm test, build, format check, server syntax, and diff check pass; browser verification remains unverified.
+
+## Slice 0.0.172
+
+- Changed the resource list's uploader profile join to a left join so saved resources are not hidden when profile metadata is absent. Waited for list refresh after uploads and surfaced a clear message if the upload succeeded but refresh failed. npm test, build, format check, server syntax, and diff check pass; live and browser verification remain unverified.
+
+## Slice 0.0.171
+
+- Hid the fixed quick-navigation dock at desktop widths and removed its reserved content space; the dock remains on compact screens. npm test, build, format check, server syntax, and diff check pass; browser rendering remains unverified.
+
+## Slice 0.0.170
+
+- Added a hamburger toggle that retracts and restores the desktop sidebar, expands the content area when closed, and retains the compact slide-in drawer behavior. Added expanded-state and navigation-region accessibility attributes. npm test, build, format check, server syntax, and diff check pass; browser/responsive and assistive-technology behavior remain unverified.
+
+## Slice 0.0.169
+
+- Added lazy creation and publication of the default registration form for programs without one, with the requested ten fields and optional Position. Made the compact role-aware navigation dock touch-scrollable and mouse-draggable, centered its active item, and added dynamic overflow fades. Verification: npm test, build, format check, server syntax, and diff check pass; live registration and browser/device behavior remain unverified.
+
+## Slice 0.0.168
+
+- Added a translucent logo watermark across app content, constrained profile form fields to prevent overflow, and restored role-aware mobile dock navigation with the existing slide-out menu. Build, tests, formatting, and diff checks pass; browser rendering across phone and desktop sizes remains unverified.
+
+## Slice 0.0.167
+
+- Added a shared mint-and-green empty-state panel and applied it to blank data lists throughout admin, trainer, staff, and trainee screens. The empty admin Programs view includes a Create program action. Build, tests, formatting, and diff checks pass; browser layout remains unverified.
+
+## Slice 0.0.166
+
+- Fixed confirmed program cleanup ordering: remove feedback and enrollments before sessions and applications so their foreign keys do not abort the transaction. Automated tests, build, formatting, syntax, and diff checks pass; live deletion remains unverified.
+
+## Slice 0.0.165
+
+- Added a shared resource preview modal for admin, trainer, and trainee resource screens, with inline PDF/image/text previews and a download fallback for other file types. Added a protected preview endpoint and applied admin, trainer-assignment, and enrolled-trainee checks to preview and download access. Tests, build, formatting, and diff checks pass; live database role flows and browser rendering remain unverified.
+
+## Slice 0.0.164
+
+- Made the sidebar solid forest green, changed mobile navigation to a sliding left drawer, removed gradient artwork from admin workflow cards, and extended mint/green styling through the shared shell. Verification: tests, build, format check, and diff check pass; browser rendering remains unverified.
+
+## Slice 0.0.163
+
+- Applied the supplied mint/green visual direction, added the MyanSeed logo to the sidebar, and advanced the visible slice marker. `npm test`, `npm run build`, and `git diff --check` pass. `npm run format:check` reports `src/main.jsx`; browser rendering remains unverified.
+
+## Slice 0.0.162
+
+- Removed static green card/action highlights and kept the green border glow as a hover interaction. Formatting and diff checks pass; browser rendering remains unverified.
+
+## Slice 0.0.161
+
+- Refined admin card radii, changed Applications artwork to yellow, strengthened green borders, added a pale green-yellow banner, and moved New program below the sidebar program list. Formatting and diff checks pass; browser rendering remains unverified.
+
+## Slice 0.0.160
+
+- Updated the four admin workflow card artworks to red, blue, green and orange gradients while preserving the existing card layout and controls. Formatting and diff checks pass; browser color rendering remains unverified.
+
+## Slice 0.0.159
+
+- Added explicit related-record cleanup to admin program deletion, moved New program into the Programs navigation, and changed the program banner to pale green. `npm test`, `npm run build`, `npm run format:check`, `node --check server.js`, and `git diff --check` pass. Live destructive deletion remains unverified.
+
+## Slice 0.0.158
+
+- Completed [registration review and insights](current-state.md#slice-00158--registration-review-and-insights). Chromium with mock data verified equal cards at 1280, 390 and 320 px and narrow-screen review. Local SQL checks returned empty results. Populated chart and review data were tested with mocks. Live decisions remain unverified.
+
+## Slice 0.0.157
+
+- Completed [program cleanup and the local assignment reset](current-state.md#slice-00157--roster-and-program-cleanup). Node tests, 17 UI tests, build, formatting, syntax and diff checks passed. Verified completion calculation, publishing and unenrollment with a rolled-back PostgreSQL transaction. Browser layout remains unverified.
+
+## Slice 0.0.156
+
+- Completed the [grouped program workspace](current-state.md#slice-00156--group-program-workflows) and compact registration editor. Added a mocked UI regression test covering same-name programs, applicant acceptance, draft editing and Back.
+
+## Slice 0.0.155
+
+- Moved program selection into cards under the left Programs navigation and added a dedicated `/admin/programs/:programId` main screen containing larger route-backed workflow cards for that program; removed the intermediate Applications screen and made workflow Back return to the selected program main screen. `npm test`, `npm run build`, `npm run format:check`, and `git diff --check` pass; browser verification remains **unverified**.
+- Added scoped Registration builder styling for aligned labels, full-width fields, question cards, and responsive action groups. `npm test`, `npm run build`, `npm run format:check`, and `git diff --check` pass; browser visual verification remains **unverified**.
 
 ## Neon production database — 2026-12-17
 
@@ -112,7 +240,7 @@ Filled the root [MVP PRD](../MVP-PRD-Template.html) from the supplied blank temp
 
 - Admin rejection: admin `Pending` applications can be **Accepted** or **Rejected** (`PATCH /api/applications/:id/decision` `status=rejected`, reason required). Reject button added to admin `Applications` and `ProgramAdmin`. `npm test`, `npm run build`, `npm run format:check` pass.
 
-- Paid-program payment screen + status: **paid** programs require payment; paid-unpaid shows **"Payment processing"** (not Pending/free) and routes to a new **`PaidProgramPayment`** screen; **only paid can be Open**; paid → Open. Screen shows amount + simple web3-style **QR rotating every 30s** (`myanseed:pay:<id>:<amount>:<slot>`, expires/regenerates; "Complete payment within 30s"). Payment completes on **verified `POST /api/applications/:id/pay`**. **Scanning the 30s admin QR to transfer-to-admin is NOT backed by a verified backend rail** (no 30s admin-QR token validation; trainee→trainee transfer requires trainee recipient; paid payment targets system/admin via `/pay`). `npm test`, `npm run build`, `npm run format:check` pass; browser/camera/scan unverified. 
+- Paid-program payment screen + status: **paid** programs require payment; paid-unpaid shows **"Payment processing"** (not Pending/free) and routes to a new **`PaidProgramPayment`** screen; **only paid can be Open**; paid → Open. Screen shows amount + simple web3-style **QR rotating every 30s** (`myanseed:pay:<id>:<amount>:<slot>`, expires/regenerates; "Complete payment within 30s"). Payment completes on **verified `POST /api/applications/:id/pay`**. **Scanning the 30s admin QR to transfer-to-admin is NOT backed by a verified backend rail** (no 30s admin-QR token validation; trainee→trainee transfer requires trainee recipient; paid payment targets system/admin via `/pay`). `npm test`, `npm run build`, `npm run format:check` pass; browser/camera/scan unverified.
 
 - Wallet transfer hardening: transfer recipients can be entered by email, public ID, pasted public attendance QR, or **scanned with the camera** (`QrCamera`, rejects private login QR server-side). A **confirm-payment screen** shows recipient name, recipient ID, date/time, amount, and requires the sender's **account password**; the server verifies it with bcrypt before moving points. Transfer returns a `transactionId`. Added `POST /api/wallet/resolve-recipient`. Wallet UI reworked to reuse shared conventions (`.tabs`, `.detail-card`, `.profile-form`, `.table`, `.empty`, `.material-*`, `.button*`, `.qr-overlay`, `.profile-qr`, `.modal-*`, 8pt spacing, 44px targets, pill/16px radii); top section minimized to a compact sticky `.wallet-banner`; **Overview removed** (Transfer/Receive/History only); clipboard copy hardened. `npm test`, `npm run build`, `npm run format:check`, `node --check server*.js` pass; browser/camera verification unverified.
 
@@ -213,8 +341,8 @@ Remaining setup and policy choices are tracked in [Goals, tasks, and tools](../d
 2. Complete role authorization across all backend routes.
 3. Add application rejection reasons and richer resubmission UI.
 4. Connect sessions, attendance, materials, assessments, and feedback to PostgreSQL.
-3. Add QR generation/validation and authorized local file storage.
-4. Run browser verification on the office Wi-Fi shape and update the user manual with verified startup/operation steps.
+5. Add QR generation/validation and authorized local file storage.
+6. Run browser verification on the office Wi-Fi shape and update the user manual with verified startup/operation steps.
 
 - Slice `0.0.17`: connect created trainer accounts to admin assignment, trainer-created sessions, and trainee program overview trainer names.
 

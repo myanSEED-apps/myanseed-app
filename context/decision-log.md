@@ -1,5 +1,139 @@
 # Decision log
 
+## 2026-12-21 — Verify before Cloudflare deployment
+
+Run formatting, Node tests, UI tests, and the production build for pull requests and `main` pushes; deploy Cloudflare only after successful verification on `main`. Keep database migration out of CI/CD because the current initializer also bootstraps accounts and demo data, so automated use needs a separately reviewed production-safe migration command. Store Cloudflare credentials in GitHub settings, not the repository.
+
+## 2026-12-21 — Generate attendance sheets from sessions
+
+Signature sheets are generated from a selected session and snapshot its enrolled participants. The button belongs beside session attendance controls, since attendance signing is session-scoped. Program Applications no longer exposes this action.
+
+## 2026-12-21 — Preserve generated signature sheets
+
+Generated sheets store the enrolled participant details and selected session title at generation time. Their QR is a navigation link requiring coordinator sign-in, not an access credential. Signed pages are saved separately from trainee learning materials to keep signatures coordinator-only. Missing source details display as an em dash. An optional event date is entered explicitly; no date or title is copied from the example.
+
+## 2026-12-21 — Keep report analytics and exports together
+
+- Decision: place the program dashboard and CSV/Excel downloads together in Reports, and keep the Applications workspace focused on application review.
+- Reason: applicants' daily charts and response accordion duplicated the report analytics and split reporting actions across screens.
+- Consequence: both download formats use the same latest-submission data and dynamic registration question columns; Excel is emitted as an `.xlsx` workbook without adding a runtime dependency.
+
+## 2026-12-21 — Keep one daily chart and export registration answers
+
+- Decision: use one daily application chart on the Applications page; export all registration questions as dynamic application CSV columns.
+- Reason: the line and bar charts repeated identical counts, while the previous CSV omitted the answers collected by the registration form.
+- Consequence: CSV headers include registration question prompts, and each application row is populated from its latest submitted registration version. Formula-leading cell values are prefixed to prevent spreadsheet formula execution.
+
+## 2026-12-21 — Put demographic reporting in Reports and allow pending withdrawal
+
+- Decision: keep the Applications view focused on its submissions and review list; place application totals and demographic distributions in the selected program's Reports dashboard. Allow trainees to withdraw only their own pending application.
+- Reason: the Reports screen is the program-wide analytics destination, and an explicit server-side pending-only rule preserves review outcomes and enrolled records.
+- Consequence: Report charts aggregate the latest registration submission for each non-withdrawn application. A withdrawn application is omitted from the trainee's current applications response and can be submitted again when registration is available.
+
+## 2026-12-21 — Keep the mobile dock beside the slide-out menu
+
+- Decision: show a fixed role-aware quick navigation dock on compact screens while retaining the slide-out sidebar for full navigation.
+- Reason: keep frequent destinations reachable without removing the existing full menu.
+- Consequence: mobile content reserves space below the viewport for the dock; safe-area spacing is included for phones.
+
+## 2026-12-21 — Retract the desktop sidebar from the header
+
+- Decision: provide a header hamburger toggle that hides or restores the desktop sidebar; use it to open the existing drawer on compact screens.
+- Reason: make the sidebar collapsible while keeping its navigation reachable from the page header.
+- Consequence: desktop content expands into the sidebar's space while the navigation is closed; compact-screen navigation actions dismiss the drawer.
+
+## 2026-12-21 — Seed a usable registration form when absent
+
+- Decision: create and publish a standard form on first admin registration access or public registration access when a program has no form.
+- Reason: trainees can apply to programs that have not had a custom form configured.
+- Consequence: the first version contains Gender, Organization, optional Position, Expertise, Age, Full name, Viber phone, Email, Telegram username, and Interested in ...; later versions are preserved.
+- The Explore Apply modal loads and submits this published version so the default questions are visible at the point of application.
+- Gender uses separate Male and Female single-choice options, and matching legacy defaults are upgraded by publishing a new version to preserve historical submissions.
+- Keep the default question definition in JSON and keep question editing inline beneath the question list so the default can change without embedding its fields in route code.
+- Place an edit card directly under the selected question while leaving the new-question editor at the end of the list; use the three-dot handle for question reordering.
+
+## 2026-12-21 — Show only accepted program applications in My programs
+
+- Decision: include only approved, accepted, or enrolled application statuses in the trainee's My programs list.
+- Reason: pending and rejected applications are not active training assignments and should remain in Explore/application history.
+- Consequence: rejected and pending program cards are omitted from My programs.
+
+## 2026-12-21 — Pair registration trend and distribution charts
+
+- Decision: show status distribution as a pie with a count legend, retain status comparison bars, and show daily submissions as both a trend line and columns.
+- Reason: provide a quick composition view and make day-to-day activity easier to compare.
+- Consequence: chart labels and the legend retain the underlying counts for accessible interpretation.
+
+## 2026-12-21 — Make compact navigation horizontally draggable
+
+- Decision: use native horizontal scrolling for touch, mouse dragging for desktop, active-item centering, and overflow-dependent edge fades in the compact dock.
+- Reason: long role menus remain reachable and visibly scrollable on narrow screens.
+- Consequence: a completed mouse drag suppresses its click; edge hints follow the current scroll extent.
+
+## 2026-12-21 — Use one empty-state pattern across data screens
+
+- Decision: show a shared branded empty-state panel anywhere a data-backed screen has no rows, with a next-step action when one is available.
+- Reason: make blank screens understandable and help users take the next relevant action.
+- Consequence: empty lists share the same icon, spacing, and copy treatment while retaining screen-specific messages.
+
+## 2026-12-21 — Remove dependent rows before their referenced program records
+
+- Decision: confirmed program cleanup deletes feedback and enrollments before deleting their referenced sessions and applications.
+- Reason: PostgreSQL foreign keys block deleting parent rows while those dependents remain.
+- Consequence: program cleanup stays transactional and preserves the existing dependency warning and explicit confirmation.
+
+## 2026-12-21 — Preview browser-readable resources in the app
+
+- Decision: provide role-authorized in-app previews for PDFs, images, and text, and a download fallback for other resource types.
+- Reason: let admin, assigned trainers, and program trainees inspect resources without removing the existing file download action.
+- Consequence: preview and download both check the user's program access, and trainees must be enrolled; office document previews need a browser-side viewer or conversion service and remain unsupported.
+
+## 2026-12-21 — Use a solid brand navigation and remove workflow art gradients
+
+- Decision: make navigation solid forest green, use a sliding drawer on compact screens, and use one solid mint fill for admin workflow art.
+- Reason: carry the requested brand palette consistently and remove unrelated gradients from the workflow cards.
+- Consequence: mobile navigation is opened from the menu control and dismissed from the scrim or navigation actions; browser behavior remains unverified.
+
+## 2026-12-21 — Apply the MyanSeed mint and forest-green brand palette
+
+- Decision: use the supplied logo and a pale mint, sage, and forest-green theme in the application shell.
+- Reason: match the user's supplied brand reference and palette.
+- Consequence: primary actions and sidebar navigation use forest-green contrast; browser color rendering remains unverified.
+
+## 2026-12-17 — Reserve green emphasis for interaction
+
+Keep cards and controls visually quiet at rest. Use green border and glow only on hover so the interaction state is clear without making every card appear selected.
+
+## 2026-12-17 — Use yellow as the primary application card accent
+
+Change the first workflow card from red to yellow to keep the admin workspace closer to the requested green-yellow visual system. Use green borders consistently for focus and action affordances while retaining distinct blue, green and orange cards for the other workflow groups.
+
+## 2026-12-17 — Use color to distinguish workflow groups
+
+Assign red, blue, green and orange artwork to the four admin workflow cards so the cards can be scanned as distinct destinations without changing their labels or navigation behavior. Keep text dark and the card body white for readability.
+
+## 2026-12-17 — Require explicit confirmation for destructive program cleanup
+
+Keep ordinary deletion blocked when dependent records exist. After the database reports that dependency, expose a separate admin action that deletes the known program-owned records in one transaction before deleting the program. This preserves an intentional safety boundary while making the requested cleanup possible.
+
+## 2026-12-17 — Review registration before deciding
+
+Keep form editing and applicant review in Applications so a coordinator can move between setup, trends and individual submissions. Show pending decisions only after answers load to avoid treating a failed request as a blank registration. Keep enrollment explicit.
+
+## 2026-12-17 — Preserve records when removing program access
+
+Cancel seats and withdraw linked applications to release capacity while retaining attendance and submission history. Retire financial workflows without dropping ledger data. Assessment marks remain independent of monetary points.
+
+## 2026-12-17 — Group program tasks by workflow
+
+Keep related tasks together with direct shortcuts so admins can reach frequent actions in one click. Applications owns both applicant review and form setup. Keep published question history intact by creating an editable draft only when the admin chooses Edit form.
+
+## 2026-12-17 — Use cards for admin workflows and tabs for program selection
+
+- Decision: present admin program workflow destinations as content cards and present programs as compact tabs.
+- Reason: the workflows are the primary admin choices, while programs are a repeated selector that benefits from a lighter navigation treatment.
+- Consequence: the sidebar no longer duplicates the admin program sub-navigation; the existing program detail routes and workspace behavior remain unchanged.
+
 ## 2026-12-17 — Use direct Neon PostgreSQL through Cloudflare Hyperdrive when Worker backend exists
 
 - Decision: keep the existing `pg` driver and use Cloudflare Hyperdrive with Neon’s direct (unpooled) connection for a future Worker backend.
@@ -83,7 +217,6 @@
 - Decision: show the requester's pending state with a red outlined disabled action and show admins an unresolved-request count badge on Settings navigation. Refresh the admin count every 30 seconds.
 - Reason: both the requester and admin need a visible confirmation that a reset is waiting.
 - Consequence: pending state is read from persisted unresolved request records; duplicate requests are prevented while one remains open.
-
 
 ## 2026-11-27 — Make Results a program-wide assessment report
 
@@ -822,6 +955,7 @@ Superseded by the separate-credential decision below in slice 0.0.82.
 - Decision: share a bundled `jsqr` camera implementation between sign-in and attendance, with explicit playback, bounded frame size, sequential scanning, cleanup, and retry controls.
 - Reason: requiring `BarcodeDetector` prevented camera startup in browsers that could capture video but lacked that decoder; separate loops also had inconsistent cleanup and retry behavior.
 - Consequences: the frontend bundle includes the decoder and decoding stays on the device. Browser camera permission and secure-context requirements still apply; office HTTPS configuration remains outside this fix. See [current behavior and verification](current-state.md#slice-0083--repair-qr-camera-scanning).
+
 ## 2026-11-27 — Use Prettier for source formatting
 
 - Decision: use Prettier as a development-only formatter, with `npm run format` and `npm run format:check` covering application source, tests, scripts, and HTML.
@@ -1001,4 +1135,3 @@ Superseded by the separate-credential decision below in slice 0.0.82.
 - Decision: disable the program save action immediately after submission until the request completes.
 - Reason: production contained two identical program rows created 1.28 seconds apart, consistent with repeated form submission.
 - Consequence: the UI reports `Saving…` and prevents a second create/update request.
-

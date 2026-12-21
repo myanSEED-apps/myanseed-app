@@ -20,6 +20,10 @@ The checked-in `render.yaml` is a declarative starting point. It has not been sy
 - Start: `npm start`
 - Health: `GET /api/health`
 
+## GitHub Actions
+
+`.github/workflows/main.yml` runs formatting, Node tests, UI tests, and a production build for pull requests and pushes to `main`. A passing push to `main` deploys the Cloudflare Worker and built static assets; a manual workflow run deploys only when run from `main`. Configure `CLOUDFLARE_API_TOKEN` as a GitHub Actions secret with permission to deploy this Worker; Wrangler reads the account ID from `wrangler.jsonc`. The workflow does not migrate PostgreSQL. Run schema changes only through a separately reviewed process; the current `db:migrate` initializer also has account and demo-data bootstrap behavior.
+
 Run migrations as a pre-deploy step. Never reset the production database.
 
 ## Storage and HTTPS

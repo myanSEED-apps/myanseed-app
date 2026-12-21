@@ -1,3 +1,7 @@
+import {
+  signatureSheetSchema,
+  registerSignatureSheetRoutes,
+} from "./server/signature-sheets.js";
 import express from "express";
 import pg from "pg";
 import path from "node:path";
@@ -5,17 +9,9 @@ import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import defaultRegistrationForm from "./server/default-registration-form.json" with { type: "json" };
 import { loginQrSchema, registerLoginQrRoutes } from "./server/qr-login.js";
-import {
-  registerWalletRoutes,
-  walletSchema,
-  wholePoints,
-} from "./server/wallet.js";
-import {
-  featureEnabled,
-  featureFlags,
-  requireFeature,
-} from "./server/features.js";
+import { featureFlags } from "./server/features.js";
 import {
   registrationFieldTypes,
   registrationSchema,
@@ -31,6 +27,10 @@ import {
   csv,
   learningSchema,
 } from "./server/learning.js";
+import {
+  buildApplicationsCsv,
+  buildApplicationsXlsx,
+} from "./server/application-export.js";
 
 export function createApp({ databaseUrl, storage } = {}) {
   const { Pool, Client } = pg;
@@ -72,6 +72,30 @@ export function createApp({ databaseUrl, storage } = {}) {
         },
       }
     : new Pool(poolOptions);
+  const loadApplicationExport = async (programId) => {
+    const { rows: applications } = await pool.query(
+      `select a.id, p.full_name, ac.email, ac.public_id, p.phone, p.organization, a.status, a.reason_for_joining, a.submitted_at from applications a join accounts ac on ac.id = a.trainee_id join profiles p on p.account_id = a.trainee_id where a.program_id = $1 order by a.submitted_at`,
+      [programId],
+    );
+    const { rows: questions } = await pool.query(
+      `select distinct q.id, q.prompt, q.position
+       from applications a
+       join application_registration_submissions s on s.id = a.registration_submission_id
+       join registration_questions q on q.version_id = s.registration_version_id
+       where a.program_id = $1
+       order by q.position, q.prompt`,
+      [programId],
+    );
+    const { rows: answers } = await pool.query(
+      `select a.id as application_id, r.question_id, r.prompt_snapshot, r.answer
+       from applications a
+       join application_registration_answers r
+         on r.application_id = a.id and r.submission_id = a.registration_submission_id
+       where a.program_id = $1`,
+      [programId],
+    );
+    return { applications, questions, answers };
+  };
   app.disable("x-powered-by");
   if (isProduction) app.set("trust proxy", 1);
   app.use(express.json());
@@ -122,6 +146,12 @@ export function createApp({ databaseUrl, storage } = {}) {
       roles.includes(req.user?.role)
         ? next()
         : res.status(403).json({ error: "Permission required" });
+  registerSignatureSheetRoutes(app, {
+    pool,
+    requireUser,
+    requireRole,
+    fileStore,
+  });
   const publicPrefix = (role) =>
     role === "admin"
       ? "ADM"
@@ -136,18 +166,6 @@ export function createApp({ databaseUrl, storage } = {}) {
       [role],
     );
     return `${new Date().getFullYear()}-${publicPrefix(role)}-${String(rows[0].next).padStart(4, "0")}`;
-  }
-  function readProgramPricing(body) {
-    const programType = body?.programType === "paid" ? "paid" : "free";
-    const pricePoints = Math.max(0, Math.floor(Number(body?.pricePoints) || 0));
-    if (programType === "paid" && !featureEnabled("FEATURE_PAYMENTS"))
-      return { error: "Paid programs are disabled for this pilot" };
-    if (programType === "paid" && pricePoints <= 0)
-      return { error: "Paid programs need a points price greater than zero" };
-    return {
-      programType,
-      pricePoints: programType === "paid" ? pricePoints : 0,
-    };
   }
   const lifecycleTransitions = {
     draft: ["draft", "published", "archived"],
@@ -259,144 +277,6 @@ export function createApp({ databaseUrl, storage } = {}) {
     if (!rows[0]) return res.status(404).json({ error: "Profile not found" });
     res.json(rows[0]);
   });
-
-  registerWalletRoutes(app, { pool, requireUser, requireRole, requireFeature });
-
-  app.post(
-    "/api/applications/:id/pay",
-    requireUser,
-    requireFeature("FEATURE_PAYMENTS"),
-    async (req, res) => {
-      if (req.user.role !== "trainee")
-        return res.status(403).json({ error: "Trainee access required" });
-      const amount = wholePoints(req.body?.points);
-      const password = req.body?.password;
-      if (!amount)
-        return res
-          .status(400)
-          .json({ error: "Enter a whole number of points greater than zero" });
-      if (!password || typeof password !== "string")
-        return res
-          .status(400)
-          .json({ error: "Enter your account password to confirm" });
-      const client = await pool.connect();
-      try {
-        await client.query("begin");
-        const application =
-          req.params.id === "current"
-            ? await client.query(
-                `select a.id, a.program_id, a.paid_at, a.paid_points, p.program_type, p.price_points, p.title
-              from applications a join programs p on p.id = a.program_id
-              where a.program_id = $1 and a.trainee_id = $2 for update`,
-                [req.body?.programId, req.user.id],
-              )
-            : await client.query(
-                `select a.id, a.program_id, a.paid_at, a.paid_points, p.program_type, p.price_points, p.title
-              from applications a join programs p on p.id = a.program_id
-              where a.id = $1 and a.trainee_id = $2 for update`,
-                [req.params.id, req.user.id],
-              );
-        const row = application.rows[0];
-        if (!row) {
-          await client.query("rollback");
-          return res.status(404).json({ error: "Application not found" });
-        }
-        if (
-          row.program_type !== "paid" ||
-          !row.price_points ||
-          row.price_points <= 0
-        ) {
-          await client.query("rollback");
-          return res.status(400).json({
-            error: "This program is not a paid program",
-          });
-        }
-        if (row.paid_at) {
-          await client.query("rollback");
-          return res.status(400).json({
-            error: `Already paid ${row.paid_points} points for this program`,
-          });
-        }
-        const required = Number(row.price_points);
-        const trainee = await client.query(
-          `select id, points, password_hash from accounts where id = $1 for update`,
-          [req.user.id],
-        );
-        if (!trainee.rows[0]) {
-          await client.query("rollback");
-          return res.status(404).json({ error: "Account not found" });
-        }
-        if (!(await bcrypt.compare(password, trainee.rows[0].password_hash))) {
-          await client.query("rollback");
-          return res.status(401).json({ error: "Incorrect password" });
-        }
-        if (Number(trainee.rows[0].points) < required) {
-          await client.query("rollback");
-          return res.status(400).json({
-            error: `Not enough points. Your balance is ${trainee.rows[0].points}, program costs ${required}.`,
-          });
-        }
-        const admin = await client.query(
-          `select id from accounts where role = 'admin' and is_active for update limit 1`,
-        );
-        if (!admin.rows[0]) {
-          await client.query("rollback");
-          return res
-            .status(503)
-            .json({ error: "Admin payment account is unavailable" });
-        }
-        await client.query(
-          `update accounts set points = points - $1 where id = $2`,
-          [required, req.user.id],
-        );
-        await client.query(
-          `update accounts set points = points + $1 where id = $2`,
-          [required, admin.rows[0].id],
-        );
-        await client.query(
-          `update applications set paid_at = now(), paid_points = $1, status = 'approved' where id = $2`,
-          [required, row.id],
-        );
-        await client.query(
-          `insert into enrollments (application_id, program_id, trainee_id, status)
-       values ($1, $2, $3, 'offered')
-       on conflict (application_id) do update set status = 'offered'`,
-          [row.id, row.program_id, req.user.id],
-        );
-        const payment = await client.query(
-          `insert into wallet_transactions
-          (sender_account_id, receiver_account_id, amount, kind, description, program_id)
-          values ($1, $2, $3, 'program_payment', $4, $5) returning id, created_at`,
-          [
-            req.user.id,
-            admin.rows[0].id,
-            required,
-            `Paid for ${row.title}`,
-            row.program_id,
-          ],
-        );
-        await client.query("commit");
-        res.json({
-          ok: true,
-          balance: Number(trainee.rows[0].points) - required,
-          program: row.title,
-          paidPoints: required,
-          invoice: {
-            number: `INV-${String(req.params.id).slice(0, 8).toUpperCase()}`,
-            amount: required,
-            issuedAt: payment.rows[0].created_at,
-            transactionId: payment.rows[0].id,
-          },
-        });
-      } catch (error) {
-        await client.query("rollback").catch(() => {});
-        console.error("Could not pay for program:", error.message);
-        res.status(500).json({ error: "Could not pay for program" });
-      } finally {
-        await client.release();
-      }
-    },
-  );
 
   app.post("/api/password-reset-requests", requireUser, async (req, res) => {
     const pending = await pool.query(
@@ -1030,7 +910,7 @@ export function createApp({ databaseUrl, storage } = {}) {
     requireRole("admin"),
     async (_req, res) => {
       const { rows } = await pool.query(
-        `select a.id, a.public_id, a.email, a.points, p.full_name as name, p.phone, p.organization from accounts a join profiles p on p.account_id = a.id where a.role = 'trainee' and a.is_active order by p.full_name`,
+        `select a.id, a.public_id, a.email, p.full_name as name, p.phone, p.organization from accounts a join profiles p on p.account_id = a.id where a.role = 'trainee' and a.is_active order by p.full_name`,
       );
       res.json(rows);
     },
@@ -1147,7 +1027,7 @@ export function createApp({ databaseUrl, storage } = {}) {
               ? " where exists (select 1 from program_staff ps where ps.program_id = programs.id and ps.staff_id = $1)"
               : " where status = 'published'";
       const { rows } = await pool.query(
-        `select id, title, description, eligibility, learning_objectives, status, application_opens_at, application_closes_at, seat_limit, cover_file_key, program_type, price_points from programs${visibility} order by created_at desc`,
+        `select id, title, description, eligibility, learning_objectives, status, application_opens_at, application_closes_at, seat_limit, cover_file_key from programs${visibility} order by created_at desc`,
         viewer?.role === "trainer" || viewer?.role === "staff"
           ? [viewer.id]
           : [],
@@ -1176,11 +1056,9 @@ export function createApp({ databaseUrl, storage } = {}) {
         return res.status(400).json({ error: "Title is required" });
       if (!validProgramStatus(status))
         return res.status(400).json({ error: "Invalid program status" });
-      const pricing = readProgramPricing(req.body);
-      if (pricing.error) return res.status(400).json({ error: pricing.error });
       try {
         const { rows } = await pool.query(
-          `insert into programs (title, description, eligibility, learning_objectives, status, application_closes_at, seat_limit, program_type, price_points) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
+          `insert into programs (title, description, eligibility, learning_objectives, status, application_closes_at, seat_limit) values ($1,$2,$3,$4,$5,$6,$7) returning id,title,status,description,seat_limit,cover_file_key`,
           [
             title.trim(),
             description,
@@ -1189,8 +1067,6 @@ export function createApp({ databaseUrl, storage } = {}) {
             status,
             applicationClosesAt || null,
             seatLimit || null,
-            pricing.programType,
-            pricing.pricePoints,
           ],
         );
         res.status(201).json(rows[0]);
@@ -1218,35 +1094,19 @@ export function createApp({ databaseUrl, storage } = {}) {
         return res.status(400).json({ error: "Title is required" });
       if (!validProgramStatus(status))
         return res.status(400).json({ error: "Invalid program status" });
-      let pricing = readProgramPricing(req.body);
-      if (pricing.error) return res.status(400).json({ error: pricing.error });
       try {
         const current = await pool.query(
-          `select status, program_type, price_points from programs where id = $1`,
+          `select status from programs where id = $1`,
           [req.params.id],
         );
         if (!current.rows[0])
           return res.status(404).json({ error: "Program not found" });
-        if (
-          current.rows[0].program_type === "paid" &&
-          !featureEnabled("FEATURE_PAYMENTS")
-        ) {
-          if (req.body?.programType === "free")
-            return res.status(409).json({
-              error:
-                "Existing paid program pricing is frozen while payments are disabled",
-            });
-          pricing = {
-            programType: "paid",
-            pricePoints: Number(current.rows[0].price_points) || 0,
-          };
-        }
         if (!lifecycleTransitions[current.rows[0].status]?.includes(status))
           return res.status(409).json({
             error: `Cannot change program from ${current.rows[0].status} to ${status}`,
           });
         const { rows } = await pool.query(
-          `update programs set title=$1, description=$2, eligibility=$3, learning_objectives=$4, status=$5, application_closes_at=$6, seat_limit=$7, program_type=$8, price_points=$9, updated_at=now() where id=$10 returning *`,
+          `update programs set title=$1, description=$2, eligibility=$3, learning_objectives=$4, status=$5, application_closes_at=$6, seat_limit=$7, updated_at=now() where id=$8 returning id,title,status,description,seat_limit,cover_file_key`,
           [
             title.trim(),
             description,
@@ -1255,8 +1115,6 @@ export function createApp({ databaseUrl, storage } = {}) {
             status,
             applicationClosesAt || null,
             seatLimit || null,
-            pricing.programType,
-            pricing.pricePoints,
             req.params.id,
           ],
         );
@@ -1268,46 +1126,54 @@ export function createApp({ databaseUrl, storage } = {}) {
       }
     },
   );
-  app.patch(
-    "/api/programs/:id/pricing",
-    requireUser,
-    requireRole("admin"),
-    async (req, res) => {
-      try {
-        const current = await pool.query(
-          `select program_type, price_points from programs where id = $1`,
-          [req.params.id],
-        );
-        if (!current.rows[0])
-          return res.status(404).json({ error: "Program not found" });
-        if (
-          current.rows[0].program_type === "paid" &&
-          !featureEnabled("FEATURE_PAYMENTS")
-        )
-          return res.status(409).json({
-            error:
-              "Existing paid program pricing is frozen while payments are disabled",
-          });
-        const pricing = readProgramPricing(req.body || {});
-        if (pricing.error)
-          return res.status(400).json({ error: pricing.error });
-        const { rows } = await pool.query(
-          `update programs set program_type=$1, price_points=$2, updated_at=now() where id=$3 returning *`,
-          [pricing.programType, pricing.pricePoints, req.params.id],
-        );
-        if (!rows[0])
-          return res.status(404).json({ error: "Program not found" });
-        res.json(rows[0]);
-      } catch {
-        res.status(500).json({ error: "Could not update program pricing" });
-      }
-    },
-  );
   app.delete(
     "/api/programs/:id",
     requireUser,
     requireRole("admin"),
     async (req, res) => {
+      if (req.query.removeRelated === "true") {
+        const client = await pool.connect();
+        try {
+          await client.query("begin");
+          await client.query(
+            `update assessments set source_assessment_id = null where program_id = $1`,
+            [req.params.id],
+          );
+          await client.query(`delete from assessments where program_id = $1`, [
+            req.params.id,
+          ]);
+          await client.query(`delete from feedback where program_id = $1`, [
+            req.params.id,
+          ]);
+          await client.query(`delete from enrollments where program_id = $1`, [
+            req.params.id,
+          ]);
+          await client.query(`delete from sessions where program_id = $1`, [
+            req.params.id,
+          ]);
+          await client.query(`delete from applications where program_id = $1`, [
+            req.params.id,
+          ]);
+          const result = await client.query(
+            `delete from programs where id = $1 returning id`,
+            [req.params.id],
+          );
+          if (!result.rowCount) {
+            await client.query("rollback");
+            return res.status(404).json({ error: "Program not found" });
+          }
+          await client.query("commit");
+          return res.json({ ok: true, removedRelated: true });
+        } catch (error) {
+          await client.query("rollback").catch(() => {});
+          console.error("Could not delete program and related records", error);
+          return res.status(500).json({
+            error: "Could not delete program and related records",
+          });
+        } finally {
+          client.release();
+        }
+      }
       try {
         const result = await pool.query(
           `delete from programs where id = $1 returning id`,
@@ -2436,11 +2302,149 @@ export function createApp({ databaseUrl, storage } = {}) {
     return rows;
   }
 
+  async function ensureDefaultRegistrationForm(programId, requestedBy) {
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      const program = await client.query(
+        `select id from programs where id = $1`,
+        [programId],
+      );
+      if (!program.rows[0]) {
+        await client.query("rollback");
+        return null;
+      }
+      const actor = requestedBy
+        ? { id: requestedBy }
+        : (
+            await client.query(
+              `select id from accounts where role = 'admin' and is_active = true order by created_at limit 1`,
+            )
+          ).rows[0];
+      if (!actor?.id) {
+        await client.query("rollback");
+        return null;
+      }
+      await client.query(
+        `insert into registration_forms (program_id, title, description, created_by) values ($1, $2, $3, $4) on conflict (program_id) do nothing`,
+        [
+          programId,
+          defaultRegistrationForm.title,
+          defaultRegistrationForm.description,
+          actor.id,
+        ],
+      );
+      const form = await client.query(
+        `select id from registration_forms where program_id = $1 for update`,
+        [programId],
+      );
+      const questions = defaultRegistrationForm.questions;
+      const latest = await client.query(
+        `select id, version_number, status from registration_form_versions where form_id = $1 order by version_number desc limit 1`,
+        [form.rows[0].id],
+      );
+      if (latest.rows[0]) {
+        if (
+          latest.rows[0].status === "published" &&
+          Number(latest.rows[0].version_number) === 1
+        ) {
+          const existingQuestions = await client.query(
+            `select id, position, prompt, field_type, is_required from registration_questions where version_id = $1 order by position`,
+            [latest.rows[0].id],
+          );
+          const isLegacyDefault =
+            existingQuestions.rows.length === questions.length &&
+            existingQuestions.rows.every((item, index) => {
+              const expected = questions[index];
+              return (
+                Number(item.position) === index + 1 &&
+                item.prompt === expected.prompt &&
+                item.is_required === expected.required &&
+                item.field_type ===
+                  (expected.prompt === questions[0].prompt
+                    ? "short_text"
+                    : expected.fieldType)
+              );
+            });
+          if (isLegacyDefault) {
+            const upgraded = await client.query(
+              `insert into registration_form_versions (form_id, version_number, status, created_by, published_at) values ($1, 2, 'published', $2, now()) returning id`,
+              [form.rows[0].id, actor.id],
+            );
+            await client.query(
+              `insert into registration_questions (version_id, position, field_type, prompt, is_required) select $1, position, case when prompt = $3 then $4 else field_type end, prompt, is_required from registration_questions where version_id = $2 order by position`,
+              [
+                upgraded.rows[0].id,
+                latest.rows[0].id,
+                questions[0].prompt,
+                questions[0].fieldType,
+              ],
+            );
+            await client.query(
+              `insert into registration_question_options (question_id, position, label, value) select newq.id, oldo.position, oldo.label, oldo.value from registration_questions oldq join registration_question_options oldo on oldo.question_id = oldq.id join registration_questions newq on newq.version_id = $1 and newq.position = oldq.position where oldq.version_id = $2`,
+              [upgraded.rows[0].id, latest.rows[0].id],
+            );
+            const gender = await client.query(
+              `select id from registration_questions where version_id = $1 and prompt = $2`,
+              [upgraded.rows[0].id, questions[0].prompt],
+            );
+            for (const [position, option] of questions[0].options.entries()) {
+              await client.query(
+                `insert into registration_question_options (question_id, position, label, value) values ($1, $2, $3, $3)`,
+                [gender.rows[0].id, position, option],
+              );
+            }
+            await client.query(
+              `update registration_form_versions set status = 'closed', closed_at = now() where id = $1 and status = 'published'`,
+              [latest.rows[0].id],
+            );
+            await client.query("commit");
+            return { formId: form.rows[0].id, versionId: upgraded.rows[0].id };
+          }
+        }
+        await client.query("commit");
+        return { formId: form.rows[0].id, versionId: latest.rows[0].id };
+      }
+      const version = await client.query(
+        `insert into registration_form_versions (form_id, version_number, status, created_by, published_at) values ($1, 1, 'published', $2, now()) returning id`,
+        [form.rows[0].id, actor.id],
+      );
+      for (const [index, question] of questions.entries()) {
+        const inserted = await client.query(
+          `insert into registration_questions (version_id, position, field_type, prompt, is_required) values ($1, $2, $3, $4, $5) returning id`,
+          [
+            version.rows[0].id,
+            index + 1,
+            question.fieldType,
+            question.prompt,
+            question.required,
+          ],
+        );
+        for (const [optionPosition, option] of (
+          question.options || []
+        ).entries()) {
+          await client.query(
+            `insert into registration_question_options (question_id, position, label, value) values ($1, $2, $3, $3)`,
+            [inserted.rows[0].id, optionPosition, option],
+          );
+        }
+      }
+      await client.query("commit");
+      return { formId: form.rows[0].id, versionId: version.rows[0].id };
+    } catch (error) {
+      await client.query("rollback").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   app.get(
     "/api/programs/:id/registration",
     requireUser,
     requireRole("admin"),
     async (req, res) => {
+      await ensureDefaultRegistrationForm(req.params.id, req.user.id);
       const { rows } = await pool.query(
         `select f.id, f.program_id, f.title, f.description, v.id as version_id, v.version_number, v.status, v.created_at from registration_forms f left join lateral (select * from registration_form_versions where form_id = f.id order by version_number desc limit 1) v on true where f.program_id = $1`,
         [req.params.id],
@@ -2903,11 +2907,14 @@ export function createApp({ databaseUrl, storage } = {}) {
       `select id, title, description, eligibility, application_opens_at, application_closes_at, (select string_agg(distinct location, ', ') from sessions where program_id = programs.id) as location, status from programs where id = $1 and status = 'published'`,
       [req.params.id],
     );
+    if (!program.rows[0])
+      return res.status(404).json({ error: "Registration is not available" });
+    await ensureDefaultRegistrationForm(req.params.id);
     const version = await pool.query(
       `select v.id, v.version_number, f.title, f.description from registration_form_versions v join registration_forms f on f.id = v.form_id where f.program_id = $1 and v.status = 'published'`,
       [req.params.id],
     );
-    if (!program.rows[0] || !version.rows[0])
+    if (!version.rows[0])
       return res.status(404).json({ error: "Registration is not available" });
     res.json({
       program: program.rows[0],
@@ -3149,7 +3156,7 @@ export function createApp({ databaseUrl, storage } = {}) {
       try {
         await client.query("begin");
         const application = await client.query(
-          `select a.id, a.program_id, a.trainee_id, p.seat_limit, (select count(*) from enrollments where program_id = a.program_id and status = 'enrolled') as enrolled_count from applications a join programs p on p.id = a.program_id where a.id = $1 for update`,
+          `select a.id, a.program_id, a.trainee_id, p.seat_limit, (select count(*) from enrollments where program_id = a.program_id and status = 'enrolled') as enrolled_count from applications a join programs p on p.id = a.program_id where a.id = $1 and a.status='approved' for update`,
           [req.params.id],
         );
         if (!application.rows[0]) {
@@ -3188,12 +3195,38 @@ export function createApp({ databaseUrl, storage } = {}) {
   );
 
   app.get(
+    "/api/programs/:id/registration-insights",
+    requireUser,
+    requireRole("admin"),
+    async (req, res) => {
+      const { rows } = await pool.query(
+        `select r.question_id, r.prompt_snapshot, v.version_number,
+              choice.value, count(distinct a.id)::int as responses
+       from applications a
+       join application_registration_answers r on r.application_id=a.id and r.submission_id=a.registration_submission_id
+       join registration_questions q on q.id=r.question_id
+       join registration_form_versions v on v.id=q.version_id
+       cross join lateral jsonb_array_elements_text(
+         case when jsonb_typeof(r.answer)='array' then r.answer else jsonb_build_array(r.answer) end
+       ) choice(value)
+       where a.program_id=$1 and a.status <> 'withdrawn'
+         and jsonb_typeof(r.answer) in ('array','string','number','boolean')
+         and nullif(trim(choice.value),'') is not null
+       group by r.question_id,r.prompt_snapshot,v.version_number,q.position,choice.value
+       order by v.version_number desc,q.position,responses desc,choice.value`,
+        [req.params.id],
+      );
+      res.json(rows);
+    },
+  );
+
+  app.get(
     "/api/applications/:id/registration-answers",
     requireUser,
     requireRole("admin"),
     async (req, res) => {
       const { rows } = await pool.query(
-        `select s.revision_number, s.submitted_at, a.prompt_snapshot, a.field_type, a.answer from application_registration_answers a join application_registration_submissions s on s.id = a.submission_id where a.application_id = $1 order by s.revision_number, a.id`,
+        `select a.question_id,s.revision_number, s.submitted_at, a.prompt_snapshot, a.field_type, a.answer from application_registration_answers a join application_registration_submissions s on s.id = a.submission_id join registration_questions q on q.id=a.question_id where a.application_id = $1 order by s.revision_number desc, q.position`,
         [req.params.id],
       );
       res.json(rows);
@@ -3240,7 +3273,12 @@ export function createApp({ databaseUrl, storage } = {}) {
     requireRole("admin"),
     async (req, res) => {
       const { rows } = await pool.query(
-        `update enrollments set status = 'cancelled', cancelled_at = now() where program_id = $1 and trainee_id = $2 and status = 'enrolled' returning id`,
+        `with removed as (
+          update enrollments set status='cancelled', cancelled_at=now()
+          where program_id=$1 and trainee_id=$2 and status='enrolled'
+          returning application_id
+        ) update applications set status='withdrawn'
+          where id in (select application_id from removed) returning id`,
         [req.params.id, req.params.traineeId],
       );
       if (!rows[0])
@@ -3256,19 +3294,33 @@ export function createApp({ databaseUrl, storage } = {}) {
     requireUser,
     requireRole("admin"),
     async (req, res) => {
-      const { rows } = await pool.query(
-        `select a.id, p.full_name, ac.email, ac.public_id, p.phone, p.organization, a.status, a.reason_for_joining, a.submitted_at from applications a join accounts ac on ac.id = a.trainee_id join profiles p on p.account_id = a.trainee_id where a.program_id = $1 order by a.submitted_at`,
-        [req.params.id],
-      );
-      const escape = (value) =>
-        `"${String(value ?? "").replaceAll('"', '""')}"`;
-      const csv = `\uFEFF${["id", "name", "email", "participant_id", "phone", "organization", "status", "reason", "submitted_at"].join(",")}\n${rows.map((row) => [row.id, row.full_name, row.email, row.public_id, row.phone, row.organization, row.status, row.reason_for_joining, row.submitted_at].map(escape).join(",")).join("\n")}`;
+      const data = await loadApplicationExport(req.params.id);
+      const csv = buildApplicationsCsv(data);
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader(
         "Content-Disposition",
         `attachment; filename="${req.params.id}-applications.csv"`,
       );
       res.send(csv);
+    },
+  );
+
+  app.get(
+    "/api/programs/:id/applications/export.xlsx",
+    requireUser,
+    requireRole("admin"),
+    async (req, res) => {
+      const data = await loadApplicationExport(req.params.id);
+      const file = buildApplicationsXlsx(data);
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${req.params.id}-applications.xlsx"`,
+      );
+      res.send(file);
     },
   );
 
@@ -3341,7 +3393,7 @@ export function createApp({ databaseUrl, storage } = {}) {
   app.get("/api/my/applications", requireUser, async (req, res) => {
     try {
       const { rows } = await pool.query(
-        `select a.id, a.status, a.reason_for_joining as reason, a.rejection_reason, a.submitted_at as submitted, a.paid_at, a.paid_points, p.id as program_id, p.title as program, p.program_type, p.price_points from applications a join programs p on p.id = a.program_id where a.trainee_id = $1 order by a.submitted_at desc`,
+        `select a.id, a.status, a.reason_for_joining as reason, a.rejection_reason, a.submitted_at as submitted, p.id as program_id, p.title as program from applications a join programs p on p.id = a.program_id where a.trainee_id = $1 and a.status <> 'withdrawn' order by a.submitted_at desc`,
         [req.user.id],
       );
       res.json(rows);
@@ -3349,6 +3401,29 @@ export function createApp({ databaseUrl, storage } = {}) {
       res.status(500).json({ error: "Could not load applications" });
     }
   });
+
+  app.post(
+    "/api/my/applications/:id/withdraw",
+    requireUser,
+    requireRole("trainee"),
+    async (req, res) => {
+      try {
+        const { rows } = await pool.query(
+          `update applications set status = 'withdrawn'
+           where id = $1 and trainee_id = $2 and status = 'pending'
+           returning id, program_id, status`,
+          [req.params.id, req.user.id],
+        );
+        if (!rows[0])
+          return res.status(409).json({
+            error: "Only a pending application can be withdrawn.",
+          });
+        res.json({ ok: true, application: rows[0] });
+      } catch {
+        res.status(500).json({ error: "Could not withdraw application" });
+      }
+    },
+  );
 
   app.get("/api/my/sessions", requireUser, async (req, res) => {
     if (req.user.role !== "trainee")
@@ -3364,18 +3439,31 @@ export function createApp({ databaseUrl, storage } = {}) {
     }
   });
 
+  const canReadMaterial = async (material, user) => {
+    if (user.role === "admin") return true;
+    if (user.role === "trainer") {
+      const assignment = await pool.query(
+        `select 1 from program_trainers where program_id = $1 and trainer_id = $2`,
+        [material.program_id, user.id],
+      );
+      return Boolean(assignment.rows[0]);
+    }
+    if (user.role === "trainee") {
+      const enrollment = await pool.query(
+        `select 1 from enrollments where program_id = $1 and trainee_id = $2 and status = 'enrolled'`,
+        [material.program_id, user.id],
+      );
+      return Boolean(enrollment.rows[0]);
+    }
+    return false;
+  };
+
   app.get("/api/programs/:id/materials", requireUser, async (req, res) => {
     try {
-      if (req.user.role === "trainee") {
-        const access = await pool.query(
-          `select 1 from enrollments where program_id = $1 and trainee_id = $2 and status in ('offered','enrolled')`,
-          [req.params.id, req.user.id],
-        );
-        if (!access.rows[0])
-          return res.status(403).json({ error: "Enrollment required" });
-      }
+      if (!(await canReadMaterial({ program_id: req.params.id }, req.user)))
+        return res.status(403).json({ error: "Program access required" });
       const { rows } = await pool.query(
-        `select m.id, m.session_id, m.original_name, m.display_name, m.author_name, m.license, m.media_type, m.size_bytes, m.uploaded_at, p.full_name as uploaded_by, s.title as session_title from materials m join profiles p on p.account_id = m.uploaded_by left join sessions s on s.id = m.session_id where m.program_id = $1 order by m.uploaded_at desc`,
+        `select m.id, m.session_id, m.original_name, m.display_name, m.author_name, m.license, m.media_type, m.size_bytes, m.uploaded_at, p.full_name as uploaded_by, s.title as session_title from materials m left join profiles p on p.account_id = m.uploaded_by left join sessions s on s.id = m.session_id where m.program_id = $1 order by m.uploaded_at desc`,
         [req.params.id],
       );
       res.json(rows);
@@ -3456,6 +3544,34 @@ export function createApp({ databaseUrl, storage } = {}) {
     },
   );
 
+  app.get("/api/materials/:id/preview", requireUser, async (req, res) => {
+    const { rows } = await pool.query(
+      `select id, program_id, original_name, storage_key from materials where id = $1`,
+      [req.params.id],
+    );
+    if (!rows[0]) return res.status(404).json({ error: "Material not found" });
+    if (!(await canReadMaterial(rows[0], req.user)))
+      return res.status(403).json({ error: "Program access required" });
+    const ext = rows[0].original_name.split(".").pop().toLowerCase();
+    const previewTypes = {
+      pdf: "application/pdf",
+      png: "image/png",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      gif: "image/gif",
+      webp: "image/webp",
+      txt: "text/plain; charset=utf-8",
+    };
+    const mediaType = previewTypes[ext];
+    if (!mediaType)
+      return res
+        .status(415)
+        .json({ error: "This file type cannot be previewed in the browser" });
+    res.set("Content-Disposition", "inline");
+    res.set("X-Content-Type-Options", "nosniff");
+    res.type(mediaType).send(await fileStore.get(rows[0].storage_key));
+  });
+
   app.get("/api/materials/:id/download", requireUser, async (req, res) => {
     const { rows } = await pool.query(
       `select m.*, p.full_name as uploaded_by from materials m join profiles p on p.account_id = m.uploaded_by where m.id = $1`,
@@ -3463,14 +3579,8 @@ export function createApp({ databaseUrl, storage } = {}) {
     );
     if (!rows[0]) return res.status(404).json({ error: "Material not found" });
     const material = rows[0];
-    if (req.user.role === "trainee") {
-      const access = await pool.query(
-        `select 1 from enrollments where program_id = $1 and trainee_id = $2 and status in ('offered','enrolled')`,
-        [material.program_id, req.user.id],
-      );
-      if (!access.rows[0])
-        return res.status(403).json({ error: "Enrollment required" });
-    }
+    if (!(await canReadMaterial(material, req.user)))
+      return res.status(403).json({ error: "Program access required" });
     res
       .type(material.media_type)
       .attachment(material.original_name)
@@ -3499,7 +3609,7 @@ export function createApp({ databaseUrl, storage } = {}) {
     async (_req, res) => {
       try {
         const { rows } = await pool.query(
-          `select a.id, a.trainee_id, ac.public_id, p.full_name as name, p.phone, a.reason_for_joining as reason, case a.status when 'pending' then 'Pending' when 'approved' then 'Approved' when 'needs_changes' then 'Needs changes' when 'rejected' then 'Rejected' when 'withdrawn' then 'Withdrawn' else a.status::text end as status, a.submitted_at as submitted, pr.title as program, pr.program_type, pr.seat_limit, (select count(*) from enrollments e where e.program_id = a.program_id and e.status in ('offered','enrolled')) as seats_reserved, p.organization, ac.email from applications a join profiles p on p.account_id = a.trainee_id join accounts ac on ac.id = a.trainee_id join programs pr on pr.id = a.program_id order by a.submitted_at desc`,
+          `select a.id, a.program_id, a.trainee_id, ac.public_id, p.full_name as name, p.phone, a.reason_for_joining as reason, case a.status when 'pending' then 'Pending' when 'approved' then 'Approved' when 'needs_changes' then 'Needs changes' when 'rejected' then 'Rejected' when 'withdrawn' then 'Withdrawn' else a.status::text end as status, a.submitted_at as submitted, pr.title as program, (select status from enrollments where application_id=a.id) as enrollment_status, pr.seat_limit, (select count(*) from enrollments e where e.program_id = a.program_id and e.status in ('offered','enrolled')) as seats_reserved, p.organization, ac.email from applications a join profiles p on p.account_id = a.trainee_id join accounts ac on ac.id = a.trainee_id join programs pr on pr.id = a.program_id order by a.submitted_at desc`,
         );
         res.json(rows);
       } catch {
@@ -3515,7 +3625,7 @@ export function createApp({ databaseUrl, storage } = {}) {
     async (req, res) => {
       try {
         const { rows } = await pool.query(
-          `select a.id, p.full_name as name, a.reason_for_joining as reason, case a.status when 'pending' then 'Pending' when 'approved' then 'Approved' when 'needs_changes' then 'Needs changes' when 'rejected' then 'Rejected' when 'withdrawn' then 'Withdrawn' else a.status::text end as status, a.submitted_at as submitted, pr.title as program, pr.program_type, p.organization, ac.email from applications a join profiles p on p.account_id = a.trainee_id join accounts ac on ac.id = a.trainee_id join programs pr on pr.id = a.program_id order by a.submitted_at desc`,
+          `select a.id, p.full_name as name, a.reason_for_joining as reason, case a.status when 'pending' then 'Pending' when 'approved' then 'Approved' when 'needs_changes' then 'Needs changes' when 'rejected' then 'Rejected' when 'withdrawn' then 'Withdrawn' else a.status::text end as status, a.submitted_at as submitted, pr.title as program, p.organization, ac.email from applications a join profiles p on p.account_id = a.trainee_id join accounts ac on ac.id = a.trainee_id join programs pr on pr.id = a.program_id order by a.submitted_at desc`,
         );
         res.json(rows);
       } catch (error) {
@@ -3548,7 +3658,6 @@ export function createApp({ databaseUrl, storage } = {}) {
         await client.query("commit");
         res.json({
           ok: true,
-          paymentRetained: true,
           enrollmentRemoved: enrollment.rowCount > 0,
         });
       } catch (error) {
@@ -3578,7 +3687,7 @@ export function createApp({ databaseUrl, storage } = {}) {
       try {
         await client.query("begin");
         const { rows } = await client.query(
-          `select a.*, pr.seat_limit, pr.program_type, (select count(*) from enrollments e where e.program_id = a.program_id and e.status in ('offered','enrolled')) as seats_used from applications a join programs pr on pr.id = a.program_id where a.id = $1 for update`,
+          `select a.*, pr.seat_limit, (select count(*) from enrollments e where e.program_id = a.program_id and e.status in ('offered','enrolled')) as seats_used from applications a join programs pr on pr.id = a.program_id where a.id = $1 for update`,
           [req.params.id],
         );
         if (!rows[0]) {
@@ -3586,11 +3695,12 @@ export function createApp({ databaseUrl, storage } = {}) {
           return res.status(404).json({ error: "Application not found" });
         }
         const application = rows[0];
-        if (status === "rejected" && application.program_type === "paid") {
+        if (application.status !== "pending") {
           await client.query("rollback");
-          return res
-            .status(400)
-            .json({ error: "Paid program applications cannot be rejected" });
+          return res.status(409).json({
+            error:
+              "This application has already been reviewed. Refresh to see its status.",
+          });
         }
         if (
           status === "approved" &&
@@ -3606,7 +3716,7 @@ export function createApp({ databaseUrl, storage } = {}) {
         );
         if (status === "approved")
           await client.query(
-            `insert into enrollments (application_id, program_id, trainee_id, status) values ($1, $2, $3, 'offered') on conflict (application_id) do update set status = 'offered'`,
+            `insert into enrollments (application_id, program_id, trainee_id, status) values ($1, $2, $3, 'offered') on conflict (application_id) do update set status = 'offered', offered_at=now(), accepted_at=null, cancelled_at=null`,
             [application.id, application.program_id, application.trainee_id],
           );
         await client.query("commit");
@@ -3940,7 +4050,7 @@ export function createApp({ databaseUrl, storage } = {}) {
       excused_counts_as_present: true,
     };
     const { rows } = await pool.query(
-      `with roster as (select e.trainee_id, p.full_name, a.public_id from enrollments e join accounts a on a.id = e.trainee_id join profiles p on p.account_id = e.trainee_id where e.program_id = $1 and e.status = 'enrolled'), eligible_sessions as (select id from sessions where program_id = $1 and status = 'completed'), attendance_totals as (select r.trainee_id, count(es.id)::int as session_count, count(es.id) filter (where at.status = 'present' or ($3 and at.status = 'excused'))::int as attended_count from roster r cross join eligible_sessions es left join attendance at on at.session_id = es.id and at.trainee_id = r.trainee_id group by r.trainee_id), assessment_totals as (select r.trainee_id, count(*) filter (where a.purpose = 'pre_test' and s.id is not null)::int as pre_submitted, count(*) filter (where a.purpose = 'post_test' and s.id is not null)::int as post_submitted, avg(case when s.max_score > 0 and s.graded_at is not null then s.score / s.max_score * 100 end) as average_score from roster r left join assessment_submissions s on s.trainee_id = r.trainee_id left join assessments a on a.id = s.assessment_id and a.program_id = $1 and a.results_published), computed as (select r.*, coalesce(at.session_count, 0) as session_count, coalesce(at.attended_count, 0) as attended_count, coalesce(at.attended_count * 100.0 / nullif(at.session_count, 0), 0) as attendance_percent, coalesce(ax.pre_submitted, 0) as pre_submitted, coalesce(ax.post_submitted, 0) as post_submitted, ax.average_score from roster r left join attendance_totals at on at.trainee_id = r.trainee_id left join assessment_totals ax on ax.trainee_id = r.trainee_id) select *, (attendance_percent >= $2 and (not $4 or pre_submitted > 0) and (not $5 or post_submitted > 0) and ($6 is null or coalesce(average_score, 0) >= $6) and (not $7 or exists (select 1 from assessment_submissions s join assessments a on a.id = s.assessment_id where a.program_id = $1 and a.purpose = 'final_evaluation' and a.results_published and s.trainee_id = computed.trainee_id))) as eligible from computed order by full_name`,
+      `with roster as (select e.trainee_id, p.full_name, a.public_id from enrollments e join accounts a on a.id = e.trainee_id join profiles p on p.account_id = e.trainee_id where e.program_id = $1 and e.status = 'enrolled'), eligible_sessions as (select id from sessions where program_id = $1 and status = 'completed'), attendance_totals as (select r.trainee_id, count(es.id)::int as session_count, count(es.id) filter (where at.status = 'present' or ($3 and at.status = 'excused'))::int as attended_count from roster r cross join eligible_sessions es left join attendance at on at.session_id = es.id and at.trainee_id = r.trainee_id group by r.trainee_id), assessment_totals as (select r.trainee_id, count(*) filter (where a.purpose = 'pre_test' and s.id is not null)::int as pre_submitted, count(*) filter (where a.purpose = 'post_test' and s.id is not null)::int as post_submitted, avg(case when a.id is not null and s.max_score > 0 and s.graded_at is not null then s.score / s.max_score * 100 end) as average_score from roster r left join assessment_submissions s on s.trainee_id = r.trainee_id left join assessments a on a.id = s.assessment_id and a.program_id = $1 and a.results_published group by r.trainee_id), computed as (select r.*, coalesce(at.session_count, 0) as session_count, coalesce(at.attended_count, 0) as attended_count, coalesce(at.attended_count * 100.0 / nullif(at.session_count, 0), 0) as attendance_percent, coalesce(ax.pre_submitted, 0) as pre_submitted, coalesce(ax.post_submitted, 0) as post_submitted, ax.average_score from roster r left join attendance_totals at on at.trainee_id = r.trainee_id left join assessment_totals ax on ax.trainee_id = r.trainee_id) select *, (attendance_percent >= $2 and (not $4 or pre_submitted > 0) and (not $5 or post_submitted > 0) and ($6::numeric is null or coalesce(average_score, 0) >= $6) and (not $7 or exists (select 1 from assessment_submissions s join assessments a on a.id = s.assessment_id where a.program_id = $1 and a.purpose = 'final_evaluation' and a.results_published and s.trainee_id = computed.trainee_id))) as eligible from computed order by full_name`,
       [
         programId,
         Number(criteria.minimum_attendance_percent || 0),
@@ -4059,7 +4169,7 @@ export function createApp({ databaseUrl, storage } = {}) {
           .status(400)
           .json({ error: "State and recorded reason are required" });
       const { rows } = await pool.query(
-        `insert into participant_completion (program_id, trainee_id, state, completed_at, confirmed_by, override_reason, incomplete_reason, published, updated_at) values ($1,$2,$3,case when $3 = 'completed' then now() else null end,$4,case when $3 = 'completed' then $5 else null end,case when $3 = 'incomplete' then $5 else null end,false,now()) on conflict (program_id, trainee_id) do update set state = excluded.state, completed_at = excluded.completed_at, confirmed_by = excluded.confirmed_by, override_reason = excluded.override_reason, incomplete_reason = excluded.incomplete_reason, updated_at = now() returning *`,
+        `insert into participant_completion (program_id, trainee_id, state, completed_at, confirmed_by, override_reason, incomplete_reason, published, updated_at) values ($1,$2,$3,case when $3 = 'completed' then now() else null end,$4,case when $3 = 'completed' then $5 else null end,case when $3 = 'incomplete' then $5 else null end,false,now()) on conflict (program_id, trainee_id) do update set published=false, state = excluded.state, completed_at = excluded.completed_at, confirmed_by = excluded.confirmed_by, override_reason = excluded.override_reason, incomplete_reason = excluded.incomplete_reason, updated_at = now() returning *`,
         [
           req.params.id,
           req.params.traineeId,
@@ -4076,11 +4186,13 @@ export function createApp({ databaseUrl, storage } = {}) {
     requireUser,
     requireRole("admin"),
     async (req, res) => {
-      const { rows } = await pool.query(
-        `update participant_completion set published = true, updated_at = now() where program_id = $1 returning count(*) over () as count`,
+      const result = await pool.query(
+        `update participant_completion c set published=true, updated_at=now()
+         where c.program_id=$1 and c.state in ('completed','incomplete') and not c.published
+         and exists (select 1 from enrollments e where e.program_id=c.program_id and e.trainee_id=c.trainee_id and e.status='enrolled')`,
         [req.params.id],
       );
-      res.json({ published: Number(rows[0]?.count || 0) });
+      res.json({ published: result.rowCount });
     },
   );
 
@@ -4414,8 +4526,8 @@ export function createApp({ databaseUrl, storage } = {}) {
     await pool.query(
       `alter table assessment_submissions add column if not exists graded_at timestamptz`,
     );
-    await pool.query(walletSchema);
     await pool.query(registrationSchema);
+    await pool.query(signatureSheetSchema);
     await pool.query(attendanceSchema);
     await pool.query(learningSchema);
     const server = app.listen(port, "0.0.0.0", () =>

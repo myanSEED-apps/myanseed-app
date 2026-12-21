@@ -126,6 +126,27 @@ header small,
 .admin-program-subnav button {
   padding-left: 14px;
 }
+.admin-program-picker {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 8px 14px;
+}
+.admin-program-picker button {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: #333;
+  text-align: left;
+  font-size: 12px;
+}
+.admin-program-picker button.active,
+.admin-program-picker button:hover {
+  background: #f2f2f1;
+  color: #111;
+  font-weight: 650;
+}
 .admin-action-card {
   display: flex;
   align-items: center;
@@ -145,6 +166,120 @@ header small,
   margin-top: 5px;
   color: #777;
   font-size: 13px;
+}
+.registration-builder,
+.registration-builder .list-stack,
+.registration-builder .detail-card,
+.registration-details {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.registration-builder .detail-card,
+.registration-details {
+  margin: 0;
+  background: white;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.registration-builder h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.registration-tools,
+.registration-tools > div,
+.question-tools,
+.applicant-review > .between,
+.applicant-review .filter-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.registration-tools {
+  justify-content: space-between;
+}
+.applicant-review > .between {
+  margin-bottom: 12px;
+}
+.registration-builder label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+}
+.registration-builder :is(input:not([type="checkbox"]), select, textarea),
+.applicant-review .filter-row :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #cececb;
+  border-radius: 8px;
+  background: white;
+  color: #171717;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+}
+.registration-builder textarea {
+  resize: vertical;
+}
+.registration-builder article.detail-card {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.registration-builder article small {
+  display: block;
+  color: #666;
+  margin-top: 4px;
+}
+.registration-builder .drag-handle {
+  cursor: grab;
+  letter-spacing: normal;
+  width: 20px;
+}
+.registration-builder form label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+}
+.registration-builder input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #111;
+}
+.registration-builder form textarea {
+  grid-column: 1/-1;
+}
+@media (min-width: 1000px) {
+  .registration-details {
+    grid-template-columns: 1fr 1.5fr auto;
+    align-items: end;
+  }
+  .registration-details textarea {
+    height: 44px;
+  }
+  .registration-builder form.detail-card {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    align-items: center;
+  }
+  .registration-builder form textarea {
+    grid-row: 2;
+  }
+}
+@media (max-width: 999px) {
+  .question-tools {
+    grid-column: 1/-1;
+  }
+  .registration-builder article.detail-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
 }
 .admin-action-form {
   display: grid;
@@ -1167,26 +1302,6 @@ button,
 .program-menu button {
   min-height: 64px;
   border-radius: var(--radius-card);
-}
-.admin-program-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 20px;
-}
-.admin-program-tabs button {
-  width: auto;
-  min-height: 44px;
-  padding: 10px 18px;
-  border: 1px solid #d1d1d6;
-  border-radius: 14px;
-  background: #f2f2f7;
-  color: #171717;
-  font-size: 15px;
-  line-height: 1.2;
-}
-.admin-program-tabs button:hover {
-  background: #e8e8ed;
 }
 .assessment-results-report {
   display: grid;
@@ -2409,229 +2524,148 @@ button,
   line-height: 1.5;
 }
 
-/* Trainee wallet: compact frozen summary banner (~1/6 height), shared-style controls. */
-.wallet-banner {
-  position: sticky;
-  top: 0;
-  z-index: 20;
+.roster-tools,
+.roster-actions,
+.roster-tools > div,
+.resource-upload {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  margin-bottom: var(--space-2);
-  min-height: 44px;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  box-shadow: 0 8px 25px #0000000a;
-}
-.wallet-banner-main {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-.wallet-banner-main h2 {
-  margin: 0;
-  font-size: 16px;
-  letter-spacing: -0.3px;
-}
-.wallet-balance b {
-  font-size: 20px;
-  letter-spacing: -1px;
-}
-.wallet-banner-meta {
-  display: flex;
-  gap: var(--space-2);
-  color: #777;
-  font-size: 12px;
-}
-.wallet-banner-meta b {
-  color: #111;
-}
-.wallet .material-row {
-  justify-content: space-between;
-}
-.wallet-recipient-result,
-.wallet-recipient-error,
-.wallet-confirmation-copy {
-  display: block;
-  margin-top: 8px;
-  font-size: 13px;
-}
-.wallet-recent,
-.wallet-note-options {
-  margin-top: 12px;
-}
-.wallet-recent > span,
-.wallet-note-options > span {
-  display: block;
-  margin-bottom: 8px;
-  color: #6e6e73;
-  font-size: 13px;
-  font-weight: 600;
-}
-.wallet-recent-grid,
-.wallet-note-grid {
-  display: flex;
-  flex-wrap: wrap;
   gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
 }
-.wallet-recent-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  max-height: 168px;
-  overflow-y: auto;
-  padding-right: 4px;
+.roster-tools {
+  margin-bottom: 16px;
+  gap: 16px;
 }
-.wallet-recent-card,
-.wallet-note-card {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-height: 44px;
-  padding: 9px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #fff;
-  color: #111;
-  cursor: pointer;
-  text-align: left;
-}
-.wallet-recent-card small {
-  color: #6e6e73;
-}
-.wallet-note-card {
-  display: block;
-  min-width: 92px;
-  text-align: center;
-}
-.wallet-note-card.active {
-  border-color: #111;
-  background: #111;
-  color: #fff;
-}
-.wallet-recipient-result {
-  color: #176b45;
-}
-.wallet-recipient-error {
-  color: #b42318;
-}
-.wallet-confirmation-copy {
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: #f5f5f7;
-  color: #6e6e73;
-  line-height: 1.45;
-}
-.wallet {
-  color: #1d1d1f;
-}
-.wallet .wallet-banner {
-  padding: 16px 24px;
-  min-height: 68px;
-  border: 0;
-  border-radius: 20px;
-  background: #fff;
-  box-shadow: 0 10px 30px #0000000b;
-}
-.wallet .wallet-banner-main h2 {
-  font-size: 20px;
-  letter-spacing: -0.5px;
-}
-.wallet .wallet-balance b {
-  font-size: 28px;
-  letter-spacing: -1.2px;
-}
-.wallet .wallet-balance {
-  color: #6e6e73;
-  font-size: 18px;
-}
-.wallet .wallet-banner-meta {
+.roster-tools > div,
+.roster-tools > .button {
   margin-left: auto;
+}
+.roster-tools .button {
+  text-decoration: none;
+}
+.roster-tools input,
+.completion-settings input[type="number"],
+.resource-upload input {
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #d4d4d4;
+  border-radius: 10px;
+  background: white;
   font-size: 14px;
 }
-.wallet .tabs {
-  display: inline-flex;
-  gap: 4px;
-  padding: 4px;
-  border: 0;
-  border-radius: 14px;
-  background: #e9e9ed;
+.roster-tools input {
+  flex: 1 1 240px;
+  max-width: 400px;
 }
-.wallet .tabs button {
-  min-height: 36px;
-  padding: 8px 18px;
-  border: 0;
-  border-radius: 10px;
-  color: #6e6e73;
+.roster-actions .button:last-child {
+  color: #ad2020;
 }
-.wallet .tabs button.active {
-  background: #fff;
-  color: #1d1d1f;
-  box-shadow: 0 2px 8px #00000012;
+.participant-roster .table,
+.completion-panel .table {
+  overflow-x: auto;
 }
-.wallet .detail-card {
-  padding: 32px;
-  border: 0;
-  background: transparent;
+.roster-actions {
+  min-width: 190px;
 }
-.wallet .detail-card > h3 {
-  margin-bottom: 24px;
-  font-size: 28px;
-  letter-spacing: -0.8px;
+.completion-settings,
+.resource-upload {
+  padding: 20px;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 16px;
+  margin-bottom: 20px;
 }
-.wallet .profile-qr {
-  max-width: 720px;
-  padding: 28px 0;
+.completion-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 24px;
 }
-.wallet-muted {
-  color: #6e6e73;
+.completion-panel h3 {
+  margin: 0;
+  font-size: 16px;
 }
-.wallet-public-id {
+.completion-settings h3 {
+  grid-column: 1/-1;
+  margin-bottom: 8px;
+}
+.completion-settings label,
+.resource-upload label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.completion-settings label:has(input[type="checkbox"]) {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  min-height: 44px;
+  font-weight: 500;
+}
+.completion-settings input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #171717;
+  margin: 0;
+}
+.completion-settings .button {
+  grid-column: 1/-1;
+  justify-self: end;
+}
+.completion-panel button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.resource-upload {
+  align-items: end;
   gap: 16px;
-  max-width: 560px;
-  margin: 24px 0;
-  padding: 16px;
-  border: 1px solid #e5e5e7;
-  border-radius: 16px;
-  background: #fff;
 }
-.wallet-public-id div {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
+.resource-upload label {
+  flex: 1 1 260px;
 }
-.wallet-public-id small {
-  color: #6e6e73;
+.resource-upload input::file-selector-button {
+  border: none;
+  background: #eee;
+  border-radius: 6px;
+  padding: 6px 12px;
+  margin-right: 12px;
+  cursor: pointer;
 }
-.wallet-public-id b {
+.resource-upload input {
+  padding: 7px;
+  width: 100%;
+}
+.resource-panel .material-row {
+  align-items: center;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
-.wallet-scan-button {
-  flex: 0 0 180px;
-  transition: flex-basis 160ms ease;
+.resource-panel .material-row small {
+  display: block;
+  margin-top: 4px;
 }
-.wallet-scan-button.has-text {
-  flex-basis: 112px;
+@media (max-width: 700px) {
+  .completion-settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .roster-tools > div {
+    margin-left: 0;
+  }
+  .resource-upload .button,
+  .completion-settings .button {
+    width: 100%;
+  }
 }
-.wallet .detail-card {
-  width: min(100%, 980px);
-  margin: 0 auto;
-}
-.wallet .profile-form {
-  max-width: 760px;
-  padding: 32px;
-}
-.wallet .profile-form .between {
-  align-items: stretch;
-}
-.wallet .profile-form .between input {
-  min-width: 0;
-  flex: 1 1 auto;
+@media print {
+  .roster-tools,
+  .roster-actions,
+  .participant-roster th:last-child,
+  .participant-roster td:last-child:not([colspan]) {
+    display: none;
+  }
 }
 
 /* Profile uses the available desktop canvas while collapsing to one column on phones. */
@@ -2658,12 +2692,6 @@ button,
   width: min(100%, 420px);
 }
 @media (max-width: 700px) {
-  .wallet .detail-card {
-    width: 100%;
-  }
-  .wallet .profile-form {
-    padding: 24px;
-  }
   .profile-page {
     width: 100%;
     padding-inline: 0;
@@ -2680,45 +2708,6 @@ button,
     width: 100%;
   }
 }
-.wallet .profile-form {
-  max-width: 560px;
-  padding: 24px;
-  border: 1px solid #e5e5e7;
-  border-radius: 20px;
-  background: #fff;
-  box-shadow: 0 12px 32px #0000000a;
-}
-.wallet .wallet-confirmation-card {
-  gap: 20px;
-}
-.wallet .wallet-confirmation-card .material-list {
-  margin: -24px -24px 0;
-  border: 0;
-  border-radius: 20px 20px 0 0;
-}
-.wallet .material-row b {
-  max-width: 68%;
-  overflow-wrap: anywhere;
-  text-align: right;
-}
-.wallet-receipt-actions {
-  display: flex;
-  gap: 12px;
-  margin-top: 16px;
-}
-.wallet-receipt-actions .button {
-  min-height: 52px;
-}
-.wallet input {
-  border-radius: 12px;
-  border-color: #d2d2d7;
-  background: #fff;
-}
-.wallet .button.primary {
-  min-height: 52px;
-  border-radius: 16px;
-  font-size: 15px;
-}
 .explore-heading {
   display: flex;
   align-items: flex-start;
@@ -2726,124 +2715,10 @@ button,
   gap: 16px;
 }
 
-.explore-balance {
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 8px 12px;
-  font-size: 13px;
-  white-space: nowrap;
-}
-.paid-program-payment {
-  max-width: 560px;
-  margin: 0 auto;
-}
-.admin-wallet-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  max-width: 900px;
-}
-.admin-wallet-grid .detail-card {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 28px;
-  border-radius: 20px;
-  background: #fff;
-}
-.admin-wallet-grid small,
-.admin-wallet-grid span {
-  color: #6e6e73;
-}
-.admin-wallet-grid strong {
-  font-size: 42px;
-  letter-spacing: -1.5px;
-}
-.admin-wallet-grid p {
-  max-width: 38rem;
-  margin: 12px 0 0;
-  color: #6e6e73;
-  line-height: 1.5;
-}
-@media (max-width: 700px) {
-  .admin-wallet-grid {
-    grid-template-columns: 1fr;
-  }
-}
-.payment-step-indicator {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 16px;
-  color: #8a8a8f;
-  font-size: 12px;
-  font-weight: 600;
-}
-.payment-step-indicator .active {
-  color: #111;
-}
-.payment-panel,
-.invoice-card {
-  border: 1px solid #e5e5e7;
-  border-radius: 24px;
-  padding: 32px;
-  background: #fff;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.06);
-}
-.payment-eyebrow {
-  margin: 0 0 8px;
-  color: #6e6e73;
-  font-size: 13px;
-  font-weight: 600;
-}
-.payment-program {
-  margin: 0 0 24px;
-  font-size: 19px;
-  font-weight: 600;
-}
-.payment-amount {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 8px 0 28px;
-}
-.payment-amount strong {
-  font-size: 48px;
-  letter-spacing: -2px;
-}
-.payment-amount span {
-  color: #6e6e73;
-  font-size: 16px;
-}
-.payment-primary {
-  min-height: 48px;
-  width: 100%;
-}
-.invoice-card h4 {
-  margin: 0 0 24px;
-  font-size: 24px;
-}
-.invoice-card dl {
-  display: grid;
-  grid-template-columns: 1fr 1.4fr;
-  gap: 14px 16px;
-  margin: 0 0 28px;
-}
-.invoice-card dt {
-  color: #6e6e73;
-}
-.invoice-card dd {
-  margin: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.wallet .profile-form {
-  max-width: 760px;
-}
 .program-card-image {
   position: relative;
 }
-.program-card-image .program-card-status,
-.program-card-image .program-card-price {
+.program-card-image .program-card-status {
   position: absolute;
   top: 14px;
   z-index: 2;
@@ -2859,9 +2734,6 @@ button,
 }
 .program-card-image .program-card-status {
   left: 14px;
-}
-.program-card-image .program-card-price {
-  right: 14px;
 }
 .program-status-lever {
   border: 0;

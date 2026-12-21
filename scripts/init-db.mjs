@@ -1,9 +1,9 @@
+import { signatureSheetSchema } from "../server/signature-sheets.js";
 import fs from "node:fs/promises";
 import pg from "pg";
 import { parse } from "pg-connection-string";
 import bcrypt from "bcryptjs";
 import { loginQrSchema } from "../server/qr-login.js";
-import { walletSchema } from "../server/wallet.js";
 import { registrationSchema } from "../server/registration.js";
 import { attendanceSchema } from "../server/attendance.js";
 import { learningSchema } from "../server/learning.js";
@@ -53,8 +53,8 @@ if (existing.rows[0].exists) {
     `alter table profiles add column if not exists township text not null default ''`,
   );
   await client.query(loginQrSchema);
-  await client.query(walletSchema);
   await client.query(registrationSchema);
+  await client.query(signatureSheetSchema);
   await client.query(attendanceSchema);
   await client.query(learningSchema);
   await client.query(
@@ -137,8 +137,8 @@ if (existing.rows[0].exists) {
     await fs.readFile(new URL("../db/schema.sql", import.meta.url), "utf8"),
   );
 }
-await client.query(walletSchema);
 await client.query(registrationSchema);
+await client.query(signatureSheetSchema);
 await client.query(attendanceSchema);
 await client.query(learningSchema);
 if (

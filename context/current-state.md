@@ -1,5 +1,139 @@
 # Current state
 
+## Slice 0.0.186 — CI verification and Cloudflare deployment
+
+Added `.github/workflows/main.yml`: pull requests and pushes to `main` run formatting, Node tests, Vitest UI tests, and a production build. Successful pushes to `main` and manual runs on `main` deploy the Worker and static assets to Cloudflare using the repository’s Wrangler configuration. Deployment requires the `CLOUDFLARE_API_TOKEN` GitHub secret; GitHub Actions execution and live deployment remain unverified. Database migration is not part of this workflow.
+
+## Slice 0.0.185 — Move signature sheets to session attendance
+
+Moved the generator out of Applications and into session Attendance. It snapshots enrolled participants for the selected session’s program, labels each sheet with the session title, and links back to Attendance. Existing signature-sheet records gain a nullable session link through an idempotent startup/db:init migration. The QR upload flow remains coordinator-authenticated. `npm test`, the focused signature-sheet UI test, production build, formatting, server syntax, and diff checks pass; live migration and phone/print behavior remain unverified.
+
+## Slice 0.0.184 — Printable session attendance sheets
+
+The session Attendance screen offers Print session sheet: generate a stored snapshot of enrolled participants, print/save an A4 landscape sheet with program title, optional event date, prefilled registration/profile details, blank signature cells, and a QR on each page. The QR leads to an authenticated coordinator upload page for PDF/JPEG/PNG signed scans (20 MB maximum). Scans remain attached to their generated sheet and are coordinator-only. Phone QR links require a reachable app address. Backend startup and db:init install the new tables. Automated verification is recorded below; live database migration, phone scanning, and physical print layout remain unverified.
+
+## Slice 0.0.183 — Put analytics and exports in Reports
+
+The Reports page owns the selected program's complete application dashboard and CSV/Excel download actions. Both exports share the standard applicant fields and dynamic registration-question columns populated from the latest application submission; Excel is a real `.xlsx` workbook. Organization reporting falls back to the applicant profile organization where registration data has no organization answers. The Applications screen has no chart or response accordion. npm tests, targeted UI tests, camera tests, build, formatting, server syntax, ZIP validation, and diff checks pass; live database exports and browser visual rendering remain unverified.
+
+## Slice 0.0.182 — Remove duplicate chart and complete application export
+
+The Applications screen briefly displayed only one daily bar chart. Slice 0.0.183 moved dashboard analytics and export actions to Reports and removed that remaining chart. Both CSV and Excel exports include standard applicant columns and dynamic registration question fields.
+
+## Slice 0.0.181 — Report demographics dashboard and trainee withdrawal
+
+The Reports Activity tab now shows program application KPIs, a gender distribution donut chart, and horizontal response bars for organization, position, and other registration questions. The Applications screen no longer shows the zero-total status pie card; one daily submission bar chart and registration response details remain. Trainees can withdraw their own pending applications from Explore; the API only changes an owned pending application to withdrawn. Targeted UI tests, npm test, camera tests, build, formatting, server syntax, and diff checks pass; live database behavior and browser visual rendering remain unverified.
+
+## Slice 0.0.180 — Expanded registration analytics
+
+The Applications screen briefly showed the last seven days as both a line trend and a column chart; the duplicate line chart was removed in Slice 0.0.182. The earlier status pie and comparison bars were removed in Slice 0.0.181. The remaining daily chart uses the current mint/forest palette and exposes an accessible summary.
+
+## Slice 0.0.179 — Edit questions in place
+
+Clicking Edit reveals the question editor directly beneath that question card; the add-question editor stays below the list when no item is being edited. The reorder handle uses a vertical three-dot mark. npm test, build, formatting, server syntax, and diff checks pass; browser interaction remains unverified.
+
+## Slice 0.0.178 — JSON defaults and inline registration setup
+
+The default registration questions are loaded from a separate JSON definition. The question editor stays below the question list; Publish is the final control after it. Existing questions load into this editor for inline changes, and choice options have separate fields with add/remove controls. Program banners use the program cover with a pale left fade. My programs excludes pending and rejected applications, showing approved/accepted/enrolled entries only. npm test, build, format check, server syntax, and diff check pass; live DB and browser behavior remain unverified.
+
+## Slice 0.0.177 — Inline registration editor, JSON defaults, and accepted programs
+
+The default registration form is defined in a separate JSON file and loaded by the API. The question editor appears directly below the question list, choice options remain separate rows, and Publish is at the bottom. The program banner uses the selected program cover with a pale white gradient from the left. My programs now lists only approved, accepted, or enrolled applications, so pending and rejected applications remain in Explore and the application list. npm test, build, formatting, syntax, and diff checks pass; live API migration and browser behavior remain unverified.
+
+## Slice 0.0.176 — Registration question drawer and choice options
+
+Editing a registration question opens a right-side drawer over a dimmed backdrop with a close button, question prompt, answer type, required control, and separate editable answer-option rows with add/remove actions. The default Gender question is single-choice with Male and Female options. Existing version-one default forms matching the original template are upgraded by creating a published version two; the original version is closed and retained for submissions. npm test, build, formatting, syntax, and diff checks pass; live migration and browser interactions remain unverified.
+
+## Slice 0.0.175 — Use registration questions from Explore Apply
+
+Explore’s Apply modal now loads the program’s published registration form, renders all supported question types with requiredness, and submits answers through the versioned registration endpoint. The default form is created by the existing registration GET when no custom form exists, so its requested questions appear in this modal. A retry and readable error are shown if the form fails to load. npm test, npm run build, npm run format:check, node --check server.js, and git diff --check pass; live submission and browser interaction remain unverified.
+
+## Slice 0.0.174 — Show uploaded resources as previewable cards
+
+Admin program resources appear as two-column cards on desktop and one column on narrow screens. A successful upload is added immediately from the upload response and retained if the subsequent listing response omits it. Resource cards provide labeled Preview and Download actions with icons; Preview opens the existing authorized in-app preview. npm test, npm run build, npm run format:check, node --check server.js, and git diff --check pass; live uploads and browser rendering remain unverified.
+
+## Slice 0.0.173 — Hide the quick dock at desktop widths
+
+Removed the desktop styles that re-enabled the compact quick-navigation dock after its hide rule. The dock is now rendered only through compact-screen styles; desktop navigation uses the retractable sidebar and hamburger. Slice marker is 0.0.173. npm test, npm run build, npm run format:check, node --check server.js, and git diff --check pass; browser layout remains unverified.
+
+## Slice 0.0.172 — Show uploaded resources after refresh
+
+The program resource list now keeps uploaded files visible when the uploader has no matching profile row. Upload feedback waits for a successful list refresh; if that refresh fails, the message distinguishes the successful upload from the failed reload. Removal also reports refresh failures. npm test, npm run build, npm run format:check, node --check server.js, and git diff --check pass; live database rows and browser upload behavior remain unverified.
+
+## Slice 0.0.171 — Keep the quick dock on compact screens
+
+The fixed horizontal quick-navigation dock is hidden at desktop widths; desktop navigation uses the retractable sidebar and header hamburger. The dock remains available on compact screens. Desktop main content no longer reserves space for the hidden dock. Slice marker is 0.0.171. npm test, npm run build, npm run format:check, node --check server.js, and git diff --check pass; responsive browser rendering remains unverified.
+
+## Slice 0.0.170 — Hamburger-controlled retractable sidebar
+
+The forest-green sidebar opens by default on desktop and can be tucked away or restored with the hamburger control in the page header. Main content expands into the released space and the desktop navigation dock follows the content width. On compact screens, the same control opens the slide-in drawer and navigation actions close it. The hamburger exposes its expanded state and controlled navigation region to assistive technology. Slice marker is 0.0.170. npm test, npm run build, npm run format:check, node --check server.js, and git diff --check pass; browser layout and keyboard/screen-reader behavior remain unverified.
+
+## Slice 0.0.169 — Default registration form and draggable mobile navigation
+
+When an admin opens registration for a program with no form, or a trainee opens registration for a published program with no form, the API creates and publishes the default form. It asks Gender, Organization, Position (optional), Expertise, Age, Full name, Viber phone, Email, Telegram username, and Interested in .... Existing form versions are preserved. The compact role-aware navigation dock scrolls horizontally with touch, supports mouse dragging without activating a nav item after a drag, centers the active item, and shows edge fades only while more items are available in that direction. Slice marker is 0.0.169. npm test, npm run build, npm run format:check, node --check server.js, and git diff --check pass; live registration and browser/device behavior remain unverified.
+
+## Slice 0.0.168 — Logo watermark, profile fit, and mobile dock
+
+The supplied MyanSeed logo appears as a faint watermark behind app content. Profile inputs and selects are constrained to their grid columns; the form uses two columns on desktop and one on mobile. A fixed role-aware navigation dock is visible on compact screens, while the slide-out sidebar remains available for full navigation. Build, tests, formatting, and diff checks pass; browser rendering across device widths remains unverified.
+
+## Slice 0.0.167 — Shared empty states across data screens
+
+Data-backed lists now use a consistent mint-and-green empty-state panel with an inbox icon, heading, explanation, and optional next action. The admin Programs screen explains when there are no programs and offers Create program. Applications, sessions, people, reports, rosters, assessments, resources, trainer views, staff attendance, browse, and my-program lists show a visible empty state rather than an empty content region. Build, tests, formatting, and diff checks pass; browser layout remains unverified.
+
+## Slice 0.0.166 — Delete programs with dependent records
+
+Confirmed related-record cleanup now deletes program feedback and enrollments before their referenced sessions and applications, then removes the program within the same transaction. This addresses the foreign-key ordering in the schema that previously rolled back the cleanup. Automated tests, build, formatting, syntax, and diff checks pass; a live deletion against the user's database remains unverified.
+
+## Slice 0.0.165 — Role-authorized resource previews
+
+Admins, assigned trainers, and enrolled trainees can preview program resources from their resource lists. PDF, image, and text files open in an in-app preview; other supported file types show a download fallback. Preview and download endpoints enforce admin, trainer assignment, and trainee enrollment checks. `npm test`, `npm run build`, `npm run format:check`, and `git diff --check` pass; live role authorization and browser preview rendering remain unverified.
+
+## Slice 0.0.164 — Solid green drawer and mint workflow cards
+
+The sidebar is solid forest green, and the mobile navigation opens as a sliding left drawer with a dimmed close scrim. Admin workflow cards retain white bodies and use a shared solid pale-mint artwork panel instead of category gradients. Mint page surfaces and forest-green primary actions carry the brand palette through the shared app shell. `npm test`, `npm run build`, `npm run format:check`, and `git diff --check` pass; visual browser verification remains unverified.
+
+## Slice 0.0.163 — MyanSeed mint and forest-green branding
+
+The shared application theme uses pale mint surfaces, sage borders, and forest-green primary actions. The sidebar uses a mint-to-forest gradient and displays the supplied MyanSeed Agri-Business Consulting logo. The sidebar slice marker is 0.0.163. `npm test`, `npm run build`, and `git diff --check` pass. `npm run format:check` still reports a formatting issue in `src/main.jsx` from surrounding existing code; browser rendering and responsive logo fit remain unverified.
+
+## Slice 0.0.162 — Hover-only navigation highlights
+
+Workflow cards and action buttons now use neutral borders at rest. Green borders and glow appear only on hover for navigation and action controls, while the New program control follows the same hover-only treatment. Automated formatting and diff checks pass; browser rendering remains unverified.
+
+## Slice 0.0.161 — Refined admin card and navigation styling
+
+Admin workflow cards now use a yellow, blue, green and orange palette with green highlight borders. The program banner uses a pale green-to-yellow surface, and New program appears below the program list in the sidebar. Corner radii were reduced slightly for a tighter layout. Automated formatting and diff checks pass; browser rendering remains unverified.
+
+## Slice 0.0.160 — Workflow card color system
+
+The four admin workflow cards now use distinct red, blue, green and orange gradient artwork for faster visual scanning. The existing pale green banner and accessible dark card labels remain unchanged. Automated verification is recorded after implementation; browser color rendering remains unverified.
+
+## Slice 0.0.159 — Program deletion confirmation and navigation action
+
+Admin program deletion now keeps the existing dependency guard and, after a related-record warning, offers an explicit transactional “Delete related records and program” action. The related cleanup removes program assessments, sessions and applications before deleting the program. “New program” is available from the left Programs navigation and no longer appears on the program home banner. The banner uses a pale green surface. Automated tests, build, formatting, Node syntax and diff checks pass; live destructive deletion remains unverified.
+
+## Slice 0.0.158 — Registration review and insights
+
+Applications shows program-wide status counts, a seven-day trend by latest submission date and choice breakdowns when answers exist. The form editor remains in the same group. Review loads submitted answers newest revision first. Pending decisions appear after loading, with a reason required for changes or rejection. Acceptance still offers a seat and enrollment is separate. The decision API rejects repeated decisions on non-pending records.
+
+## Slice 0.0.157 — Roster and program cleanup
+
+Program home now has Applications, Participants, Sessions and Learning. Payment, wallet and monetary points are removed from active workflows. Roster shows the enrolled count and searches name, ID, organization, email and phone. Confirmed Unenroll cancels the enrollment and withdraws the application. Withdrawn applications leave My programs and can be resubmitted when registration is open.
+
+Completion aggregates assessment results per trainee and publishes unpublished completed or incomplete decisions for enrolled participants. The local database matching the screenshot had five offers and zero enrolled trainees. All five offers were cancelled and their approved applications withdrawn, leaving zero active assignments and two pending applications. Production was untouched.
+
+## Slice 0.0.156 — Group program workflows
+
+Admin program home groups ten tasks under Applications, Participants, Sessions, Learning and Payment. Each heading opens its first task. Shortcuts and in-group navigation open the selected task at `/admin/programs/:programId/:task`. Back returns to the program home. The admin applications response now includes `program_id` for scoping pending counts and applicant decisions.
+
+Applications opens Applicants with Accept and Reject for pending submissions. Registration form opens the builder directly. Edit form clones published or closed questions into a draft through the existing API. Title and description remain shared form metadata. Live database writes and browser layout are **unverified**.
+
+## Slice 0.0.155 — Swap admin navigation and program presentation
+
+Admin program workspaces now show the available programs as selectable cards under the left Programs navigation. Selecting a program opens its dedicated `/admin/programs/:programId` main screen, which shows Applications, Registration, Participants, Sessions, Trainers, Resources, Assessments, Attendance, Completion, and Payment as larger workflow cards without an extra Back control. Selecting a workflow opens that screen for the selected program, and its Back control returns to the selected program main screen without clearing the selection. Browser back/forward plus refresh restore the route-selected workspace. Automated tests, production build, formatting, and diff checks pass; browser navigation and visual verification remain **unverified**.
+
+The admin Registration builder has scoped layout styling for its header actions, form fields, question cards, drag handle, and add-question controls; the previous unstyled inline layout is corrected. Browser visual verification remains **unverified**.
+
 ## Slice 0.0.153 — Remove trainee wallet destination
 
 The trainee shell no longer exposes Wallet, and direct wallet page rendering was removed from the frontend. Admin Payment navigation and server wallet APIs remain available for the existing admin/payment workflows. The wallet feature is not a trainee UI capability.
@@ -385,16 +519,13 @@ Admin question editing stores correct answers and marks. Single-choice responses
 
 Exercise is a file-upload assessment distinct from question forms. Trainees choose one supported file and submit it once. Admin review and assigned trainer assessment review both show a protected Download action; trainer access requires assignment to the program. A trainee sees Submitted after upload. Live upload/download and trainer authorization are **unverified**.
 
-
 ## Slice 0.0.93 — Fix admin report tabs and reset account passwords
 
 The admin Reports Activity/Outcomes/Trainees/Results tab row now has compact, wrapping button styling scoped to that row. In Admin Trainees and Trainers, Reset password sets the selected account's bcrypt password to `myanseed1234!`, revokes its active sessions, and reports the temporary password to the admin. The reset endpoint accepts trainer and trainee accounts only and requires an authenticated admin. Verification: `npm test` passed (2 test files), `npm run build`, `npm run format:check`, `node --check server.js`, and `git diff --check` passed. Browser layout, live reset, and session invalidation against PostgreSQL remain **unverified**.
 
-
 ## Slice 0.0.94 — Report all program assessment submissions
 
 Removed Outcomes from Admin Reports. Results now loads all submitted assessments for the selected program, summarizes assessment count, program trainee count, submission count, and average graded percentage, and lists every active enrolled/offered trainee with submitted/graded counts and available total marks. Trainees with no submissions remain visible. Awaiting-review submissions remain visible without a mark. The endpoint is admin-only. Verification: `npm test`, `npm run build`, `npm run format:check`, `node --check server.js`, and `git diff --check` passed. Populated PostgreSQL report data and browser review are **unverified**.
-
 
 ## Slice 0.0.95 — Show pending password-reset requests
 

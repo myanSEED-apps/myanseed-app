@@ -1,5 +1,33 @@
 # Architecture
 
+## CI/CD
+
+`.github/workflows/main.yml` verifies formatting, Node tests, Vitest UI tests, and the Vite production build on pull requests and pushes to `main`. A successful `main` push or manual dispatch deploys the Cloudflare Worker and `dist` assets with Wrangler. GitHub configuration requires `CLOUDFLARE_API_TOKEN` as a secret; Wrangler reads the account ID from the repository configuration. The workflow does not run database migrations.
+
+## Signature sheet storage
+
+server/signature-sheets.js registers admin-only generation, listing, retrieval, scan-upload and scan-view routes. Session-scoped `signature_sheets` records store the selected session ID and immutable JSON snapshots of its program’s enrolled participants; `signature_sheet_uploads` stores scan metadata and uploader identity. The shared fileStore stores bytes. Backend startup and scripts/init-db.mjs create the tables and add the session association to existing installations. The frontend route /admin/signature-sheets/:id resumes after sign-in and the QR links to its upload section.
+
+## Resource listing
+
+Program material listings preserve resource rows even when uploader profile metadata is missing. Upload responses and list refresh are separate requests; the client reports an upload as complete and distinguishes a subsequent list refresh failure.
+
+## Default registration
+
+The registration API loads the default form definition from [default-registration-form.json](../server/default-registration-form.json) and lazily creates and publishes it when an admin loads registration for a program without a form or a trainee opens registration for a published program without a form. Gender is a single-choice question with Male and Female options. A matching legacy version-one default is superseded by a new published version; the original is closed and retained. Field types and answer validation use the existing registration schema.
+
+## Program deletion
+
+The admin DELETE `/api/programs/:id` route remains guarded by foreign-key dependency errors. With `removeRelated=true`, it uses a PostgreSQL transaction to remove assessment source references and assessments, then program feedback and enrollments before their referenced sessions and applications, then deletes the program. The client exposes this path only after the guarded delete returns a dependency conflict.
+
+## Registration insights
+
+The admin-only registration-insights query aggregates distinct applicants per registration prompt/value using the current submission pointer, excluding withdrawn applications; Reports charts those responses by gender, organization, position, and remaining questions. Profile organization is used when no organization registration answers are available. Individual response history loads separately on Review. Admin CSV and Excel application exports share the standard applicant fields and dynamic registration-question columns, with values from each application's current submission pointer.
+
+## Program participation
+
+The admin-only participant DELETE endpoint uses one PostgreSQL statement to cancel an enrolled seat and withdraw the linked application. The API and database initializer no longer load wallet code or provision financial tables. Existing financial storage is retained. See [program cleanup](current-state.md#slice-00157--roster-and-program-cleanup).
+
 ## Neon and Cloudflare boundary
 
 The linked PostgreSQL database is Neon project `wild-heart-30129316`, branch `production`. Cloudflare Hyperdrive `myanseed-neon-production` uses its direct endpoint and a least-privilege database role; `myanseed-app` has the `NEON` binding. `worker/index.js` adapts the Express API to the Worker runtime and serves the Vite build through the `ASSETS` binding configured in `wrangler.jsonc`. See [Neon/Cloudflare setup](../docs/neon-cloudflare.md) for remaining limits.
@@ -41,7 +69,7 @@ One office computer will host the app, backend, database, and materials. Browser
 3. Backend reads/writes PostgreSQL and serves authorized local files.
 4. Admin-only export and backup operations run through backend authorization.
 
-The browser-to-backend boundary is implemented for health, published-program reads/create/update, login/session lookup, trainee signup, trainee profile, trainee application submission/status reads, enrolled trainee-session reads, enrolled trainee-material reads/downloads, trainee QR attendance, trainer creation, admin application reads/decisions, admin program session reads/QR opening, assessment question/submission reads, admin answer-key edits and grading, trainee-private graded results, and authorized Exercise file submission/review. The API uses `pg`, bcrypt password hashes, an `auth_sessions` table, an HttpOnly session cookie, and a `DATABASE_URL` connection string. Program editing, application reads/decisions, assessment management/grading, feedback reads, and session QR opening require an authenticated admin; trainee assessment submissions/results require an enrolled or offered trainee. Exercise files are stored under local uploads and can be downloaded by admins or trainers assigned to the assessment's program. Trainer material uploads require a trainer assignment to the program and are stored under the local `uploads/` directory with metadata in PostgreSQL. Server startup creates/migrates required fields for existing databases. Feedback submission, attendance correction, and password reset are not implemented. Backend startup is `npm run server`; full schema setup is `npm run db:init`.
+The browser-to-backend boundary is implemented for health, published-program reads/create/update, login/session lookup, trainee signup, trainee profile, trainee application submission/status reads, enrolled trainee-session reads, enrolled trainee-material reads/downloads/previews, trainee QR attendance, trainer creation, admin application reads/decisions, admin program session reads/QR opening, assessment question/submission reads, admin answer-key edits and grading, trainee-private graded results, and authorized Exercise file submission/review. The API uses `pg`, bcrypt password hashes, an `auth_sessions` table, an HttpOnly session cookie, and a `DATABASE_URL` connection string. Program editing, application reads/decisions, assessment management/grading, feedback reads, and session QR opening require an authenticated admin; trainee assessment submissions/results require an enrolled or offered trainee. Exercise files are stored under local uploads and can be downloaded by admins or trainers assigned to the assessment's program. Resource previews and downloads require admin access, trainer assignment, or trainee enrollment; PDFs, images, and text are served inline for previews. Trainer material uploads require a trainer assignment to the program and are stored under the local `uploads/` directory with metadata in PostgreSQL. Server startup creates/migrates required fields for existing databases. Feedback submission, attendance correction, and password reset are not implemented. Backend startup is `npm run server`; full schema setup is `npm run db:init`.
 
 ## Data design references
 

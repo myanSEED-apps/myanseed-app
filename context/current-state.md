@@ -1,16 +1,40 @@
 # Current state
 
+## Slice 0.0.192 — Streamline session attendance actions
+
+Removed the redundant Print missing list control from attendance records. The scan view now groups the check-in heading, labeled session selector, Attendance records action, and primary Print session sheet action in a bordered responsive workspace. Actions stack cleanly on narrow screens. Verification is recorded after this slice; browser rendering remains unverified.
+
+## Slice 0.0.191 — Identify stale API for sheet deletion
+
+Generated-sheet deletion uses inline confirmation and preserves the sheet on failure. A DELETE 404 reports that the backend process must be restarted to load the registered route. The current workspace has no API server listening on port 3001; live deletion is therefore unverified. Regression tests cover successful deletion and the stale-server 404 message.
+
+## Slice 0.0.190 — Use session dates and refine attendance sheet management
+
+Attendance sheets now take their date from the selected session start time in Asia/Yangon; the generator no longer asks for a separate date. Localhost is no longer prefilled as the QR address because phones cannot use the coordinator computer’s localhost; local users get clear guidance to enter the computer’s reachable network address. The generator and sheet history use separate responsive panels, and errors preserve HTTP status when the server reply is not JSON. Admin session edit cards use a bounded grid and a vertical three-dot reorder handle. `npm test`, all UI tests, production build, formatting, syntax, and diff checks pass; live database and browser rendering remain unverified. The build reports a 548 KB JavaScript chunk.
+
+## Slice 0.0.189 — Repair manual check-in and manage generated sheets
+
+Manual attendance writes explicitly cast their status to PostgreSQL's `attendance_status` enum, resolving parameter type ambiguity. The coordinator check-in row uses a labeled responsive form with a prominent full-width Mark present action. Admins can delete generated session sheets; the delete API removes the sheet and its linked scan files. Server/UI regression tests, build, formatting, syntax, and diff checks pass; live database behavior and browser rendering remain unverified.
+
+## Slice 0.0.188 — Repair signature check-in and edit session assignments
+
+The admin-only manual check-in resolves older sheet snapshots without trainee IDs by matching their saved email to the current enrolled session roster. It confirms the trainee still belongs to the session and requires the coordinator’s signature confirmation before marking present. Admin session cards now edit title, dates, location, description, and trainer assignments; create and edit assignments accept active trainers assigned to the program. `npm test`, all UI tests, production build, formatting, syntax, and diff checks pass; live database and phone behavior remain unverified.
+
+## Slice 0.0.187 — Use the printed roster for coordinator check-in
+
+The session attendance sheet has a corner QR that opens an admin-only check-in page for that sheet’s session. Its roster snapshots enrolled trainees; the coordinator confirms each handwritten signature before marking that trainee present. The sheet does not ask for or upload scans. QR check-in remains the other method. `npm test`, all UI tests, build, formatting, syntax, and diff checks pass; live authorization/database behavior and phone scanning remain unverified.
+
 ## Slice 0.0.186 — CI verification and Cloudflare deployment
 
 Added `.github/workflows/main.yml`: pull requests and pushes to `main` run formatting, Node tests, Vitest UI tests, and a production build. Successful pushes to `main` and manual runs on `main` deploy the Worker and static assets to Cloudflare using the repository’s Wrangler configuration. Deployment requires the `CLOUDFLARE_API_TOKEN` GitHub secret; GitHub Actions execution and live deployment remain unverified. Database migration is not part of this workflow.
 
 ## Slice 0.0.185 — Move signature sheets to session attendance
 
-Moved the generator out of Applications and into session Attendance. It snapshots enrolled participants for the selected session’s program, labels each sheet with the session title, and links back to Attendance. Existing signature-sheet records gain a nullable session link through an idempotent startup/db:init migration. The QR upload flow remains coordinator-authenticated. `npm test`, the focused signature-sheet UI test, production build, formatting, server syntax, and diff checks pass; live migration and phone/print behavior remain unverified.
+Moved the generator out of Applications and into session Attendance. It snapshots enrolled participants for the selected session’s program, labels each sheet with the session title, and links back to Attendance. Existing signature-sheet records gain a nullable session link through an idempotent startup/db:init migration. Slice 0.0.187 later changed the QR destination to coordinator manual check-in. `npm test`, the focused signature-sheet UI test, production build, formatting, server syntax, and diff checks pass; live migration and phone/print behavior remain unverified.
 
 ## Slice 0.0.184 — Printable session attendance sheets
 
-The session Attendance screen offers Print session sheet: generate a stored snapshot of enrolled participants, print/save an A4 landscape sheet with program title, optional event date, prefilled registration/profile details, blank signature cells, and a QR on each page. The QR leads to an authenticated coordinator upload page for PDF/JPEG/PNG signed scans (20 MB maximum). Scans remain attached to their generated sheet and are coordinator-only. Phone QR links require a reachable app address. Backend startup and db:init install the new tables. Automated verification is recorded below; live database migration, phone scanning, and physical print layout remain unverified.
+Introduced session attendance sheet snapshots, A4 landscape printing, and coordinator QR uploads. Slice 0.0.187 replaced the upload-oriented QR flow with signature-confirmed manual check-in. Backend startup and db:init install the supporting tables. Live database migration, phone scanning, and physical print layout remain unverified.
 
 ## Slice 0.0.183 — Put analytics and exports in Reports
 

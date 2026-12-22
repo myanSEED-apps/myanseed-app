@@ -962,7 +962,7 @@ export function createApp({ databaseUrl, storage } = {}) {
 
   app.get("/api/programs/:id/trainers", requireUser, async (req, res) => {
     const { rows } = await pool.query(
-      `select a.id, p.full_name as name, a.email from program_trainers pt join accounts a on a.id = pt.trainer_id join profiles p on p.account_id = a.id where pt.program_id = $1 order by p.full_name`,
+      `select a.id, p.full_name as name, a.email, a.is_active from program_trainers pt join accounts a on a.id = pt.trainer_id join profiles p on p.account_id = a.id where pt.program_id = $1 order by p.full_name`,
       [req.params.id],
     );
     res.json(rows);
@@ -1935,7 +1935,10 @@ export function createApp({ databaseUrl, storage } = {}) {
     requireRole("admin"),
     async (req, res) => {
       const { rows } = await pool.query(
-        `select s.id, s.program_id, p.title as program, s.title, s.starts_at, s.ends_at, s.location, s.description, s.status, s.sort_order, s.check_in_is_open, s.check_in_opened_at, s.check_in_closed_at, s.attendance_submitted_at from sessions s join programs p on p.id = s.program_id where s.program_id = $1 order by s.sort_order, s.starts_at`,
+        `select s.id, s.program_id, p.title as program, s.title, s.starts_at, s.ends_at, s.location, s.description, s.status, s.sort_order, s.check_in_is_open, s.check_in_opened_at, s.check_in_closed_at, s.attendance_submitted_at,
+          coalesce((select array_agg(st.trainer_id order by trp.full_name) from session_trainers st join accounts tra on tra.id=st.trainer_id join profiles trp on trp.account_id=tra.id where st.session_id=s.id),'{}') as trainer_ids,
+          coalesce((select array_agg(trp.full_name order by trp.full_name) from session_trainers st join accounts tra on tra.id=st.trainer_id join profiles trp on trp.account_id=tra.id where st.session_id=s.id),'{}') as trainer_names
+        from sessions s join programs p on p.id = s.program_id where s.program_id = $1 order by s.sort_order, s.starts_at`,
         [req.params.id],
       );
       res.json(rows);
@@ -1968,6 +1971,40 @@ export function createApp({ databaseUrl, storage } = {}) {
       const client = await pool.connect();
       try {
         await client.query("begin");
+        const requestedTrainerIds = [
+          ...new Set(Array.isArray(trainerIds) ? trainerIds.map(String) : []),
+        ];
+        if (trainerIds != null && !Array.isArray(trainerIds)) {
+          await client.query("rollback");
+          return res
+            .status(400)
+            .json({ error: "Trainer assignments are invalid" });
+        }
+        if (
+          requestedTrainerIds.some(
+            (id) =>
+              !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+                id,
+              ),
+          )
+        ) {
+          await client.query("rollback");
+          return res
+            .status(400)
+            .json({ error: "Trainer assignments are invalid" });
+        }
+        if (requestedTrainerIds.length) {
+          const eligible = await client.query(
+            `select pt.trainer_id from program_trainers pt join accounts a on a.id=pt.trainer_id where pt.program_id=$1 and pt.trainer_id=any($2::uuid[]) and a.role='trainer' and a.is_active`,
+            [req.params.id, requestedTrainerIds],
+          );
+          if (eligible.rows.length !== requestedTrainerIds.length) {
+            await client.query("rollback");
+            return res.status(400).json({
+              error: "Assign only active trainers from this program",
+            });
+          }
+        }
         const session = await client.query(
           `insert into sessions (program_id, title, starts_at, ends_at, location, description, status) values ($1,$2,$3,$4,$5,$6,'scheduled') returning *`,
           [
@@ -1979,9 +2016,9 @@ export function createApp({ databaseUrl, storage } = {}) {
             description,
           ],
         );
-        for (const trainerId of Array.isArray(trainerIds) ? trainerIds : [])
+        for (const trainerId of requestedTrainerIds)
           await client.query(
-            `insert into session_trainers (session_id, trainer_id) select $1, id from accounts where id = $2 and role = 'trainer' and is_active on conflict do nothing`,
+            `insert into session_trainers (session_id, trainer_id) values ($1,$2) on conflict do nothing`,
             [session.rows[0].id, trainerId],
           );
         for (const staffId of Array.isArray(staffIds) ? staffIds : [])
@@ -2005,31 +2042,103 @@ export function createApp({ databaseUrl, storage } = {}) {
     requireUser,
     requireRole("admin"),
     async (req, res) => {
-      const { title, startsAt, endsAt, location, description, status } =
-        req.body || {};
+      const {
+        title,
+        startsAt,
+        endsAt,
+        location,
+        description,
+        status,
+        trainerIds,
+      } = req.body || {};
       if (
         status &&
         !["scheduled", "confirmed", "completed", "cancelled"].includes(status)
       )
         return res.status(400).json({ error: "Invalid session status" });
-      if (startsAt && endsAt && new Date(endsAt) <= new Date(startsAt))
+      if (
+        (startsAt && !endsAt) ||
+        (!startsAt && endsAt) ||
+        (startsAt &&
+          (!Number.isFinite(new Date(startsAt).getTime()) ||
+            !Number.isFinite(new Date(endsAt).getTime()) ||
+            new Date(endsAt) <= new Date(startsAt)))
+      )
         return res
           .status(400)
           .json({ error: "End time must be after start time" });
-      const { rows } = await pool.query(
-        `update sessions set title = coalesce(nullif($1,''), title), starts_at = coalesce($2, starts_at), ends_at = coalesce($3, ends_at), location = coalesce($4, location), description = coalesce($5, description), status = coalesce($6::session_status, status) where id = $7 returning *`,
-        [
-          title,
-          startsAt,
-          endsAt,
-          location,
-          description,
-          status || null,
-          req.params.id,
-        ],
-      );
-      if (!rows[0]) return res.status(404).json({ error: "Session not found" });
-      res.json(rows[0]);
+      if (trainerIds != null && !Array.isArray(trainerIds))
+        return res
+          .status(400)
+          .json({ error: "Trainer assignments are invalid" });
+      if (
+        trainerIds?.some(
+          (id) =>
+            typeof id !== "string" ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+              id,
+            ),
+        )
+      )
+        return res
+          .status(400)
+          .json({ error: "Trainer assignments are invalid" });
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        const session = await client.query(
+          "select id,program_id from sessions where id=$1 for update",
+          [req.params.id],
+        );
+        if (!session.rows[0]) {
+          await client.query("rollback");
+          return res.status(404).json({ error: "Session not found" });
+        }
+        const requestedTrainerIds =
+          trainerIds == null ? null : [...new Set(trainerIds.map(String))];
+        if (requestedTrainerIds?.length) {
+          const eligible = await client.query(
+            `select pt.trainer_id from program_trainers pt join accounts a on a.id=pt.trainer_id where pt.program_id=$1 and pt.trainer_id=any($2::uuid[]) and a.role='trainer' and a.is_active`,
+            [session.rows[0].program_id, requestedTrainerIds],
+          );
+          if (eligible.rows.length !== requestedTrainerIds.length) {
+            await client.query("rollback");
+            return res.status(400).json({
+              error: "Assign only active trainers from this program",
+            });
+          }
+        }
+        const { rows } = await client.query(
+          `update sessions set title = coalesce(nullif($1,''), title), starts_at = coalesce($2, starts_at), ends_at = coalesce($3, ends_at), location = coalesce($4, location), description = coalesce($5, description), status = coalesce($6::session_status, status) where id = $7 returning *`,
+          [
+            title,
+            startsAt,
+            endsAt,
+            location,
+            description,
+            status || null,
+            req.params.id,
+          ],
+        );
+        if (requestedTrainerIds !== null) {
+          await client.query(
+            "delete from session_trainers where session_id=$1",
+            [req.params.id],
+          );
+          for (const trainerId of requestedTrainerIds)
+            await client.query(
+              "insert into session_trainers(session_id,trainer_id) values($1,$2)",
+              [req.params.id, trainerId],
+            );
+        }
+        await client.query("commit");
+        res.json(rows[0]);
+      } catch (error) {
+        await client.query("rollback").catch(() => {});
+        res.status(500).json({ error: "Could not update session" });
+      } finally {
+        await client.release();
+      }
     },
   );
 

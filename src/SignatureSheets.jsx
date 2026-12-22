@@ -4,18 +4,31 @@ import "./signature-sheets.css";
 
 async function read(url, options) {
   const response = await fetch(url, options);
-  const data = await response.json().catch(() => ({}));
+  const data = await response.json().catch(() => null);
+  if (!response.ok && options?.method === "DELETE" && response.status === 404)
+    throw new Error(
+      "The API server is running an older version. Restart the backend, then try deleting this sheet again.",
+    );
   if (!response.ok)
-    throw new Error(data.error || "Could not complete this request.");
+    throw new Error(
+      data?.error || `Request failed (HTTP ${response.status}). Try again.`,
+    );
+  if (data == null) throw new Error("The server returned an unreadable reply.");
   return data;
 }
 
 export default function SignatureSheets({ session, onClose }) {
   const [sheets, setSheets] = useState([]);
-  const [date, setDate] = useState("");
-  const [appUrl, setAppUrl] = useState(window.location.origin);
+  const [appUrl, setAppUrl] = useState(() => {
+    const url = new URL(window.location.origin);
+    return ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+      ? ""
+      : url.origin;
+  });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState("");
   useEffect(() => {
     let active = true;
     read(`/api/sessions/${session.id}/signature-sheets`)
@@ -37,12 +50,25 @@ export default function SignatureSheets({ session, onClose }) {
       const sheet = await read(`/api/sessions/${session.id}/signature-sheets`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventDate: date, appUrl }),
+        body: JSON.stringify({ appUrl }),
       });
       window.location.assign(`/admin/signature-sheets/${sheet.id}`);
     } catch (e) {
       setError(e.message);
       setBusy(false);
+    }
+  }
+  async function removeSheet(sheet) {
+    setDeletingId(sheet.id);
+    setError("");
+    try {
+      await read(`/api/signature-sheets/${sheet.id}`, { method: "DELETE" });
+      setSheets((current) => current.filter((item) => item.id !== sheet.id));
+      setConfirmDeleteId("");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setDeletingId("");
     }
   }
   return (
@@ -53,57 +79,111 @@ export default function SignatureSheets({ session, onClose }) {
         aria-modal="true"
         aria-label="Signature sheets"
       >
-        <button
-          className="modal-close"
-          onClick={onClose}
-          aria-label="Close signature sheets"
-        >
-          ×
-        </button>
-        <h3>Signature sheets</h3>
-        <p>{session.title}</p>
-        <form onSubmit={generate}>
-          <label>
-            Event date (optional)
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </label>
-          <label>
-            App address for the phone QR
-            <input
-              type="url"
-              required
-              value={appUrl}
-              onChange={(e) => setAppUrl(e.target.value)}
-            />
-          </label>
-          <p className="muted">
-            Use your shared network or published app address. The coordinator’s
-            phone must be able to open it.
-          </p>
-          <p>
-            Enrolled participants will be filled in. Signatures are collected on
-            paper.
-          </p>
-          <button className="button primary" disabled={busy}>
-            {busy ? "Generating…" : "Generate signature sheet"}
-          </button>
-        </form>
-        {error && <p role="alert">{error}</p>}
-        <h4>Generated sheets</h4>
-        {!sheets.length && <p>No sheets generated yet.</p>}
-        {sheets.map((sheet) => (
-          <a
-            className="signature-sheet-link"
-            key={sheet.id}
-            href={`/admin/signature-sheets/${sheet.id}`}
+        <header className="signature-manager-header">
+          <div>
+            <span className="signature-manager-eyebrow">
+              Session attendance
+            </span>
+            <h3>Manual attendance sheet</h3>
+            <p>{session.title}</p>
+          </div>
+          <button
+            className="modal-close"
+            onClick={onClose}
+            aria-label="Close signature sheets"
           >
-            {sheet.title} · {new Date(sheet.created_at).toLocaleString()}
-          </a>
-        ))}
+            ×
+          </button>
+        </header>
+        <div className="signature-manager-layout">
+          <form className="signature-generator-card" onSubmit={generate}>
+            <div>
+              <h4>Create a sheet</h4>
+              <p>
+                Session date and enrolled trainees are filled in automatically.
+              </p>
+            </div>
+            <label>
+              App address for the phone QR
+              <input
+                type="url"
+                required
+                placeholder="https://your-training-app.example"
+                value={appUrl}
+                onChange={(e) => setAppUrl(e.target.value)}
+              />
+            </label>
+            <p className="signature-manager-help">
+              Enter an address your phone can open. On a local network, use this
+              computer’s network address, not localhost.
+            </p>
+            <button className="button primary" disabled={busy}>
+              {busy ? "Generating…" : "Generate attendance sheet"}
+            </button>
+          </form>
+          <section
+            className="signature-sheet-history"
+            aria-label="Generated sheets"
+          >
+            <div className="signature-history-heading">
+              <div>
+                <h4>Generated sheets</h4>
+                <p>Open a sheet to print or manage check-in.</p>
+              </div>
+              <span className="signature-sheet-count">{sheets.length}</span>
+            </div>
+            {!sheets.length && (
+              <div className="signature-sheet-empty">
+                <strong>No sheets yet</strong>
+                <span>Your generated attendance sheets will appear here.</span>
+              </div>
+            )}
+            <div className="signature-sheet-list">
+              {sheets.map((sheet) => (
+                <article className="signature-sheet-item" key={sheet.id}>
+                  <a href={`/admin/signature-sheets/${sheet.id}`}>
+                    <strong>{sheet.title}</strong>
+                    <span>{new Date(sheet.created_at).toLocaleString()}</span>
+                  </a>
+                  <button
+                    className="button danger-quiet"
+                    type="button"
+                    disabled={Boolean(deletingId)}
+                    onClick={() =>
+                      setConfirmDeleteId((current) =>
+                        current === sheet.id ? "" : sheet.id,
+                      )
+                    }
+                  >
+                    {deletingId === sheet.id
+                      ? "Deleting…"
+                      : confirmDeleteId === sheet.id
+                        ? "Cancel delete"
+                        : "Delete"}
+                  </button>
+                  {confirmDeleteId === sheet.id && (
+                    <div className="signature-delete-confirm">
+                      <span>Delete this sheet permanently?</span>
+                      <button
+                        className="button danger-confirm"
+                        type="button"
+                        disabled={Boolean(deletingId)}
+                        onClick={() => removeSheet(sheet)}
+                      >
+                        Confirm delete
+                      </button>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+        </div>
+        {error && (
+          <p className="signature-manager-error" role="alert">
+            {error}
+          </p>
+        )}
       </section>
     </div>
   );
@@ -113,8 +193,8 @@ export function SignatureSheetPage({ sheetId, allowed }) {
   const [sheet, setSheet] = useState(null);
   const [qr, setQr] = useState("");
   const [error, setError] = useState("");
-  const [file, setFile] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [busyId, setBusyId] = useState("");
+  const [confirmed, setConfirmed] = useState(() => new Set());
   const [message, setMessage] = useState("");
   useEffect(() => {
     if (!allowed) return;
@@ -122,7 +202,7 @@ export function SignatureSheetPage({ sheetId, allowed }) {
     read(`/api/signature-sheets/${sheetId}`)
       .then(async (data) => {
         const image = await QRCode.toDataURL(
-          `${data.app_url}/admin/signature-sheets/${data.id}#upload`,
+          `${data.app_url}/admin/signature-sheets/${data.id}#checkin`,
           { width: 240, margin: 4, errorCorrectionLevel: "M" },
         );
         if (active) {
@@ -138,37 +218,44 @@ export function SignatureSheetPage({ sheetId, allowed }) {
     };
   }, [sheetId, allowed]);
   useEffect(() => {
-    if (sheet && window.location.hash === "#upload")
-      document.getElementById("upload")?.scrollIntoView?.();
+    if (sheet && window.location.hash === "#checkin")
+      document.getElementById("checkin")?.scrollIntoView?.();
   }, [sheet]);
-  async function upload(event) {
-    event.preventDefault();
-    if (!file) return;
-    setBusy(true);
+  async function markPresent(row) {
+    setBusyId(row.traineeId);
     setError("");
     setMessage("");
     try {
-      if (file.size > 20 * 1024 * 1024)
-        throw new Error("Maximum file size is 20 MB.");
-      const saved = await read(`/api/signature-sheets/${sheetId}/uploads`, {
+      const result = await read(`/api/signature-sheets/${sheetId}/check-in`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "X-File-Name": file.name.replace(/[^a-zA-Z0-9._ -]/g, "_"),
-        },
-        body: file,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          traineeId: row.traineeId,
+          signaturePresent: true,
+        }),
       });
       setSheet((current) => ({
         ...current,
-        uploads: [saved, ...current.uploads],
+        rows: current.rows.map((item) =>
+          item.traineeId === row.traineeId
+            ? {
+                ...item,
+                status: "present",
+                checked_in_at: result.attendance.checked_in_at,
+              }
+            : item,
+        ),
       }));
-      setFile(null);
-      event.target.reset();
-      setMessage("Signed sheet uploaded.");
+      setConfirmed((current) => {
+        const next = new Set(current);
+        next.delete(row.traineeId);
+        return next;
+      });
+      setMessage(`${row.name} marked present from the signed sheet.`);
     } catch (e) {
       setError(e.message);
     } finally {
-      setBusy(false);
+      setBusyId("");
     }
   }
   if (!allowed)
@@ -207,8 +294,8 @@ export function SignatureSheetPage({ sheetId, allowed }) {
         >
           Print / Save PDF
         </button>
-        <a className="button" href="#upload">
-          Upload signed sheet
+        <a className="button" href="#checkin">
+          Check signatures
         </a>
       </div>
       <div className="signature-preview">
@@ -223,13 +310,13 @@ export function SignatureSheetPage({ sheetId, allowed }) {
               <div>
                 <h1>{sheet.title}</h1>
                 <p>
-                  Signature sheet
+                  Attendance sheet
                   {sheet.event_date ? ` · ${sheet.event_date}` : ""}
                 </p>
               </div>
               <div className="signature-qr">
-                {qr && <img src={qr} alt="Scan to upload the signed sheet" />}
-                <small>Coordinator: scan to upload</small>
+                {qr && <img src={qr} alt="Scan to check session signatures" />}
+                <small>Coordinator: scan to check signatures</small>
               </div>
             </header>
             <table className="signature-table">
@@ -270,47 +357,79 @@ export function SignatureSheetPage({ sheetId, allowed }) {
               </tbody>
             </table>
             <footer>
-              Page {page + 1} of {pages.length} · {sheet.rows.length} accepted
-              applicants
+              Page {page + 1} of {pages.length} · {sheet.rows.length} enrolled
+              trainees
             </footer>
           </article>
         ))}
       </div>
-      <section id="upload" className="signature-upload">
-        <h2>Upload signed sheet</h2>
+      <section id="checkin" className="signature-checkin">
+        <h2>Manual check-in · {sheet.title}</h2>
         <p>
-          Photograph or scan the signed pages. Upload each page or a combined
-          PDF. PDF, JPEG or PNG; maximum 20 MB per file.
+          Compare the paper sheet with this session roster. Confirm a written
+          signature before marking a trainee present. Use session QR check-in
+          for the other check-in method.
         </p>
-        <form onSubmit={upload}>
-          <label>
-            Signed sheet
-            <input
-              type="file"
-              accept="application/pdf,image/jpeg,image/png"
-              required
-              onChange={(e) => setFile(e.target.files[0] || null)}
-            />
-          </label>
-          <button className="button primary" disabled={!file || busy}>
-            {busy ? "Uploading…" : "Upload signed sheet"}
-          </button>
-        </form>
         {error && <p role="alert">{error}</p>}
         {message && <p role="status">{message}</p>}
-        <h3>Uploaded scans</h3>
-        {!sheet.uploads.length && <p>No signed scans uploaded yet.</p>}
-        {sheet.uploads.map((item) => (
-          <a
-            className="signature-sheet-link"
-            key={item.id}
-            href={`/api/signature-sheets/${sheetId}/uploads/${item.id}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {item.original_name} · {new Date(item.uploaded_at).toLocaleString()}
-          </a>
-        ))}
+        <div className="signature-checkin-list">
+          {sheet.rows.map((row) => {
+            const present = row.status === "present";
+            const checked = confirmed.has(row.traineeId);
+            return (
+              <article className="signature-checkin-row" key={row.traineeId}>
+                <div>
+                  <strong>{row.name}</strong>
+                  <small>
+                    {row.position} · {row.phone}
+                  </small>
+                  <span className={present ? "present" : "unmarked"}>
+                    {present ? "Present" : "Not marked present"}
+                  </span>
+                </div>
+                {!present && (
+                  <form
+                    className="signature-checkin-actions"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      markPresent(row);
+                    }}
+                  >
+                    <label>
+                      <input
+                        type="checkbox"
+                        aria-label={`Signature present for ${row.name}`}
+                        checked={checked}
+                        onChange={(event) =>
+                          setConfirmed((current) => {
+                            const next = new Set(current);
+                            if (event.target.checked) next.add(row.traineeId);
+                            else next.delete(row.traineeId);
+                            return next;
+                          })
+                        }
+                      />
+                      Signature is present
+                    </label>
+                    <button
+                      className="button primary"
+                      type="submit"
+                      disabled={!checked || busyId === row.traineeId}
+                    >
+                      {busyId === row.traineeId ? "Saving…" : "Mark present"}
+                    </button>
+                  </form>
+                )}
+              </article>
+            );
+          })}
+        </div>
+        <a
+          className="button"
+          href={`/admin/programs/${sheet.program_id}/attendance`}
+        >
+          Open session QR check-in
+        </a>
       </section>
     </main>
   );

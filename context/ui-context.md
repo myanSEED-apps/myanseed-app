@@ -2,11 +2,23 @@
 
 ## Session attendance signature sheets
 
-The Attendance screen lets the coordinator select a session and print its roster sheet. The sheet uses that session title, enrolled participants and blank signature cells; its QR opens the saved scan-upload section.
+Attendance offers trainee QR check-in and coordinator manual check-in. The coordinator prints a roster with accepted/enrolled trainees and blank signature cells. Its corner QR opens an admin-only, session-specific check-in page; confirming a written signature marks that trainee present. See [current behavior](current-state.md#slice-00187--use-the-printed-roster-for-coordinator-check-in).
+
+## Session editing and trainer assignment
+
+Admin session cards expose Edit session. The inline form edits title, start/end times, location, description, and a checklist of active trainers assigned to the program. New session creation uses the same trainer checklist. Assigned trainer names appear on the session card.
 
 ## Signature sheets
 
-Session Attendance opens a signature-sheet generator and previous-sheet list for the selected session. A standalone coordinator page prints landscape pages with the logo, session title, optional date and upload QR above the table. Enrolled participant name, phone, email, age, education and position/organization are prefilled; Sign is blank. Mobile users can upload photos or a combined PDF below the preview. See [current behavior](current-state.md#slice-00185--move-signature-sheets-to-session-attendance).
+Session Attendance opens a compact generator panel beside the generated-sheet list. The sheet takes its date and title from the selected session. A standalone coordinator page prints landscape pages with the logo and manual check-in QR above the table. Enrolled participant name, phone, email, age, education and position/organization are prefilled; Sign is blank. The page includes the admin-only roster check-in after the print preview. See [current behavior](current-state.md#slice-00190--use-session-date-and-refine-attendance-sheet-management).
+
+Coordinator manual check-in uses a clearly labeled confirmation checkbox and prominent full-width action, stacked for phone use. Generated sheet rows include Delete followed by inline Confirm delete/Cancel actions; failed deletion keeps the sheet visible. A stale API 404 explains that the backend needs restarting. See [current behavior](current-state.md#slice-00191--identify-stale-api-for-sheet-deletion) and [delete cleanup](current-state.md#slice-00189--repair-manual-check-in-and-manage-generated-sheets).
+
+Session editor cards use a bounded grid for fields and trainer assignment so the editor fits within the card. The session reorder handle uses a vertical three-dot mark.
+
+## Attendance workspace
+
+The session check-in view presents a clear heading, labeled session selector, Attendance records action, and primary Print session sheet action in one responsive workspace. The redundant Print missing list control is removed.
 
 [Slice 0.0.183](current-state.md#slice-00183--put-analytics-and-exports-in-reports) keeps the dashboard and CSV/Excel actions on Reports and removes analytics cards from Applications.
 

@@ -6,7 +6,9 @@
 
 ## Signature sheet storage
 
-server/signature-sheets.js registers admin-only generation, listing, retrieval, scan-upload and scan-view routes. Session-scoped `signature_sheets` records store the selected session ID and immutable JSON snapshots of its program’s enrolled participants; `signature_sheet_uploads` stores scan metadata and uploader identity. The shared fileStore stores bytes. Backend startup and scripts/init-db.mjs create the tables and add the session association to existing installations. The frontend route /admin/signature-sheets/:id resumes after sign-in and the QR links to its upload section.
+server/signature-sheets.js registers admin-only generation, listing, retrieval, deletion, signature-confirmed check-in, and legacy scan-upload/view routes. Session-scoped `signature_sheets` records store the selected session ID and immutable JSON snapshots of its program’s enrolled participants. The event date comes from the session start time converted to `Asia/Yangon`. The printed sheet QR opens `/admin/signature-sheets/:id#checkin`; the check-in endpoint resolves snapshot identity against current enrollment (including older snapshots without IDs), verifies signature confirmation, and records present attendance with source `manual`. Deleting a sheet removes linked upload metadata through the foreign key and then deletes its stored scan files. Backend startup and scripts/init-db.mjs create the tables and add the session association to existing installations.
+
+Admin session reads include assigned trainer IDs and names. Session create/update accepts only active trainers assigned to that program; update replaces the session assignment list and session details in one transaction.
 
 ## Resource listing
 

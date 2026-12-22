@@ -1,5 +1,6 @@
 import express from "express";
 import crypto from "node:crypto";
+import { recordAttendance } from "./attendance.js";
 
 export const signatureSheetSchema = `
 create table if not exists signature_sheets (
@@ -31,6 +32,7 @@ export function signatureRow(application) {
     return "";
   };
   return {
+    traineeId: application.trainee_id,
     name: answer("full name", "name") || application.name || "—",
     phone:
       answer("viber phone", "phone number", "phone") ||
@@ -51,6 +53,32 @@ export function signatureRow(application) {
   };
 }
 
+async function enrolledSheetRows(db, sessionId, rows) {
+  const { rows: enrolled } = await db.query(
+    `select e.trainee_id, lower(a.email) as email, at.status, at.checked_in_at
+    from sessions s join enrollments e on e.program_id=s.program_id and e.status='enrolled'
+    join accounts a on a.id=e.trainee_id
+    left join attendance at on at.session_id=s.id and at.trainee_id=e.trainee_id
+    where s.id=$1`,
+    [sessionId],
+  );
+  const byId = new Map(enrolled.map((item) => [String(item.trainee_id), item]));
+  const byEmail = new Map(enrolled.map((item) => [item.email, item]));
+  return rows.map((row) => {
+    const current =
+      byId.get(String(row.traineeId || "")) ||
+      byEmail.get(String(row.email || "").toLowerCase());
+    return current
+      ? {
+          ...row,
+          traineeId: current.trainee_id,
+          status: current.status,
+          checked_in_at: current.checked_in_at,
+        }
+      : row;
+  });
+}
+
 export function registerSignatureSheetRoutes(
   app,
   { pool, requireUser, requireRole, fileStore },
@@ -62,6 +90,38 @@ export function registerSignatureSheetRoutes(
       [req.params.id],
     );
     res.json(rows);
+  });
+  app.delete("/api/signature-sheets/:id", ...admin, async (req, res) => {
+    const client = await pool.connect();
+    let storageKeys = [];
+    try {
+      await client.query("begin");
+      const sheet = await client.query(
+        "select id from signature_sheets where id=$1 for update",
+        [req.params.id],
+      );
+      if (!sheet.rows[0]) {
+        await client.query("rollback");
+        return res.status(404).json({ error: "Attendance sheet not found" });
+      }
+      const uploads = await client.query(
+        "select storage_key from signature_sheet_uploads where sheet_id=$1",
+        [req.params.id],
+      );
+      storageKeys = uploads.rows.map((row) => row.storage_key);
+      await client.query("delete from signature_sheets where id=$1", [
+        req.params.id,
+      ]);
+      await client.query("commit");
+      await Promise.allSettled(storageKeys.map((key) => fileStore.delete(key)));
+      res.json({ ok: true });
+    } catch (error) {
+      console.error("Could not delete attendance sheet", error);
+      await client.query("rollback").catch(() => {});
+      res.status(500).json({ error: "Could not delete attendance sheet." });
+    } finally {
+      client.release();
+    }
   });
   app.post("/api/sessions/:id/signature-sheets", ...admin, async (req, res) => {
     let appUrl;
@@ -81,22 +141,15 @@ export function registerSignatureSheetRoutes(
           "Enter the app address reachable from the coordinator’s phone (not localhost).",
       });
     }
-    const eventDate = req.body.eventDate || null;
-    if (
-      eventDate &&
-      (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate) ||
-        !Number.isFinite(new Date(eventDate).getTime()) ||
-        new Date(eventDate).toISOString().slice(0, 10) !== eventDate)
-    )
-      return res.status(400).json({ error: "Choose a valid event date." });
     const { rows: programs } = await pool.query(
-      "select s.id,s.program_id,s.title,p.title as program_title from sessions s join programs p on p.id=s.program_id where s.id=$1",
+      "select s.id,s.program_id,s.title,to_char(s.starts_at at time zone 'Asia/Yangon','YYYY-MM-DD') as session_date,p.title as program_title from sessions s join programs p on p.id=s.program_id where s.id=$1",
       [req.params.id],
     );
     if (!programs[0])
       return res.status(404).json({ error: "Program not found" });
+    const eventDate = programs[0].session_date;
     const { rows: applicants } = await pool.query(
-      `select a.id,p.full_name as name,p.phone,p.organization,ac.email,
+      `select a.id,a.trainee_id,p.full_name as name,p.phone,p.organization,ac.email,
       coalesce((select jsonb_agg(jsonb_build_object('prompt',r.prompt_snapshot,'answer',r.answer)) from application_registration_answers r where r.application_id=a.id and r.submission_id=a.registration_submission_id),'[]'::jsonb) as answers
       from sessions s join enrollments e on e.program_id=s.program_id and e.status='enrolled'
       join applications a on a.id=e.application_id and a.status='approved'
@@ -130,12 +183,73 @@ export function registerSignatureSheetRoutes(
     );
     if (!rows[0])
       return res.status(404).json({ error: "Signature sheet not found" });
-    const uploads = await pool.query(
-      "select id,original_name,uploaded_at from signature_sheet_uploads where sheet_id=$1 order by uploaded_at desc",
-      [req.params.id],
+    const roster = await enrolledSheetRows(
+      pool,
+      rows[0].session_id,
+      rows[0].rows,
     );
     res.setHeader("Cache-Control", "no-store");
-    res.json({ ...rows[0], uploads: uploads.rows });
+    res.json({ ...rows[0], rows: roster });
+  });
+  app.post("/api/signature-sheets/:id/check-in", ...admin, async (req, res) => {
+    const traineeId = String(req.body?.traineeId || "");
+    if (req.body?.signaturePresent !== true)
+      return res
+        .status(400)
+        .json({ error: "Confirm the paper signature first." });
+    const { rows } = await pool.query(
+      "select session_id,rows from signature_sheets where id=$1",
+      [req.params.id],
+    );
+    if (!rows[0])
+      return res.status(404).json({ error: "Attendance sheet not found" });
+    const roster = await enrolledSheetRows(
+      pool,
+      rows[0].session_id,
+      rows[0].rows,
+    );
+    const participant = roster.find(
+      (item) => String(item.traineeId) === traineeId,
+    );
+    if (!participant)
+      return res
+        .status(400)
+        .json({ error: "Trainee is not listed on this session sheet." });
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      const session = await client.query(
+        "select status,attendance_submitted_at from sessions where id=$1 for update",
+        [rows[0].session_id],
+      );
+      if (!session.rows[0]) {
+        await client.query("rollback");
+        return res.status(404).json({ error: "Session not found" });
+      }
+      if (session.rows[0].attendance_submitted_at) {
+        await client.query("rollback");
+        return res
+          .status(409)
+          .json({ error: "Attendance has already been submitted." });
+      }
+      const attendance = await recordAttendance(client, {
+        sessionId: rows[0].session_id,
+        traineeId: participant.traineeId,
+        status: "present",
+        source: "manual",
+        note: "Paper signature confirmed",
+        recordedBy: req.user.id,
+      });
+      await client.query("commit");
+      res.json({ ok: true, attendance });
+    } catch (error) {
+      await client.query("rollback").catch(() => {});
+      res.status(error.status || 400).json({
+        error: error.message || "Could not record signed attendance",
+      });
+    } finally {
+      await client.release();
+    }
   });
   app.post(
     "/api/signature-sheets/:id/uploads",

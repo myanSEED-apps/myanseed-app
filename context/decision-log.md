@@ -1,5 +1,21 @@
 # Decision log
 
+## Session date and phone QR address
+
+Generated attendance sheets use the session’s scheduled start date in Asia/Yangon as the event date. The QR app address must be reachable from the coordinator’s phone; localhost is not a usable default and is left blank in local development. See [implemented behavior](current-state.md#slice-00190--use-session-date-and-refine-attendance-sheet-management).
+
+## Generated sheet deletion cleanup
+
+Deleting an attendance sheet also removes its associated stored scan files after the database transaction succeeds, avoiding orphaned uploaded files. The action remains admin-only and confirmation-gated in the UI. See [implemented behavior](current-state.md#slice-00189--repair-manual-check-in-and-manage-generated-sheets).
+
+## 2026-12-21 — Scope session trainer assignments to the program
+
+Admin can assign active program trainers to a session when creating or editing it; updating details and the assignment list is transactional. Keep generated attendance data stable, while resolving old sheet rows without IDs by matching saved email to a currently enrolled trainee for that session. Signature confirmation remains required before the manual attendance event is recorded.
+
+## 2026-12-21 — Keep session QR and coordinator sheet check-in as the two methods
+
+Trainees can check in with the session QR. Coordinators can print the enrolled roster; its corner QR opens an admin-only session page where a confirmed handwritten signature records present attendance. The scan identifies the session and opens the manual roster, while signature verification remains a coordinator action. Do not require digital signature uploads.
+
 ## 2026-12-21 — Verify before Cloudflare deployment
 
 Run formatting, Node tests, UI tests, and the production build for pull requests and `main` pushes; deploy Cloudflare only after successful verification on `main`. Keep database migration out of CI/CD because the current initializer also bootstraps accounts and demo data, so automated use needs a separately reviewed production-safe migration command. Store Cloudflare credentials in GitHub settings, not the repository.

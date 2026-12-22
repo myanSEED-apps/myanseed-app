@@ -36,7 +36,7 @@ As admin, I can approve or reject an application. Rejection requires a reason. A
 
 In Reports, admin can review program application totals and a professional demographic dashboard: gender distribution and response counts for organization, position, expertise, age, interests, and other registration questions. Organization counts can use profile organization when the registration answer is unavailable. Registration charts use each applicant's latest submission and omit withdrawn applications. Admin can download the complete application dataset as CSV or Excel, with standard applicant fields and a column for every registration question in the submitted form versions, populated from each applicant's latest submission. The Applications screen focuses on reviewing submissions without dashboard charts.
 
-Coordinators can generate a session attendance sheet populated with participants enrolled in that session’s program, leaving space for handwritten signatures. Its header uses the session title and an optional chosen date. A QR on the sheet opens a coordinator-authenticated upload page to store signed scans against that generated session sheet.
+Each session supports two check-in methods: QR check-in and coordinator manual check-in. The coordinator can print a roster populated with accepted/enrolled trainees and a blank signature column. Its corner QR opens an admin-only manual check-in page for that session. The coordinator confirms that a trainee signed the paper sheet before marking them present. The sheet is session-scoped and uses the session title and scheduled date.
 
 ### US-07 — Reserve and accept a place
 
@@ -52,7 +52,7 @@ As an enrolled trainee, I must ask admin to cancel my enrollment. Admin records 
 
 ### US-09 — Coordinate sessions
 
-As admin, I can create multiple dated sessions within a program, each with a title, start/end time, location, description, and multiple assigned trainers. Trainer schedule overlaps produce warnings rather than hard blocks. Canceled sessions remain visible with a cancellation label and reason.
+As admin, I can create and edit multiple dated sessions within a program, each with a title, start/end time, location, description, and multiple trainers assigned from the program’s trainer list. Trainer schedule overlaps produce warnings rather than hard blocks. Canceled sessions remain visible with a cancellation label and reason.
 
 ### US-10 — Check in
 

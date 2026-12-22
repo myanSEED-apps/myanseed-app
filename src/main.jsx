@@ -651,7 +651,7 @@ export function App() {
           >
             Sign out
           </button>
-          <small className="slice-version">Slice 0.0.186</small>
+          <small className="slice-version">Slice 0.0.192</small>
         </div>
       </aside>
       {open && (
@@ -3649,26 +3649,38 @@ function ProgramTrainers({ program, notice }) {
 }
 function ProgramSessions({ program, data, notice }) {
   const [sessions, setSessions] = useState([]);
+  const [trainers, setTrainers] = useState([]);
   const [dragging, setDragging] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState(null);
   const [draft, setDraft] = useState({
     title: "",
     startsAt: "",
     endsAt: "",
     location: "",
     description: "",
+    trainerIds: [],
   });
-  const load = () =>
-    fetch(`/api/programs/${program.id}/sessions`)
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then(setSessions)
-      .catch(() =>
-        setSessions(
-          data.sessions.filter((item) => item.program === program.title),
-        ),
-      );
+  const load = async () => {
+    const [sessionResponse, trainerResponse] = await Promise.all([
+      fetch(`/api/programs/${program.id}/sessions`),
+      fetch(`/api/programs/${program.id}/trainers`).catch(() => null),
+    ]);
+    if (!sessionResponse.ok) throw new Error("Could not load sessions");
+    const sessionRows = await sessionResponse.json();
+    setSessions(sessionRows);
+    setTrainers(
+      trainerResponse?.ok
+        ? (await trainerResponse.json()).filter((trainer) => trainer.is_active)
+        : [],
+    );
+  };
   useEffect(() => {
-    load();
+    load().catch(() =>
+      setSessions(
+        data.sessions.filter((item) => item.program === program.title),
+      ),
+    );
   }, [program.id]);
   const drop = async (target) => {
     if (!dragging || dragging === target) return;
@@ -3701,11 +3713,77 @@ function ProgramSessions({ program, data, notice }) {
       endsAt: "",
       location: "",
       description: "",
+      trainerIds: [],
     });
     setCreating(false);
     notice("Session created");
     load();
   };
+  const localDateTime = (value) => {
+    const date = new Date(value);
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+  };
+  const beginEdit = (session) => {
+    setEditing({
+      id: session.id,
+      title: session.title || "",
+      startsAt: localDateTime(session.starts_at),
+      endsAt: localDateTime(session.ends_at),
+      location: session.location || "",
+      description: session.description || "",
+      trainerIds: session.trainer_ids || [],
+    });
+  };
+  const saveSession = async (event) => {
+    event.preventDefault();
+    if (!editing) return;
+    const response = await fetch(`/api/sessions/${editing.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: editing.title,
+        startsAt: new Date(editing.startsAt).toISOString(),
+        endsAt: new Date(editing.endsAt).toISOString(),
+        location: editing.location,
+        description: editing.description,
+        trainerIds: editing.trainerIds,
+      }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) return notice(body.error || "Could not save session");
+    setEditing(null);
+    notice("Session updated");
+    load().catch(() => notice("Session updated, but the list did not refresh"));
+  };
+  const trainerPicker = (value, onChange, label) => (
+    <fieldset className="session-trainer-picker">
+      <legend>{label}</legend>
+      {trainers.length ? (
+        trainers.map((trainer) => (
+          <label key={trainer.id}>
+            <input
+              type="checkbox"
+              checked={value.includes(trainer.id)}
+              onChange={(event) =>
+                onChange(
+                  event.target.checked
+                    ? [...value, trainer.id]
+                    : value.filter((id) => id !== trainer.id),
+                )
+              }
+            />
+            {trainer.name}
+          </label>
+        ))
+      ) : (
+        <small>
+          Assign trainers to this program before assigning them to sessions.
+        </small>
+      )}
+    </fieldset>
+  );
   const updateStatus = async (session, status) => {
     const response = await fetch(`/api/sessions/${session.id}`, {
       method: "PATCH",
@@ -3780,6 +3858,11 @@ function ProgramSessions({ program, data, notice }) {
               }
             />
           </label>
+          {trainerPicker(
+            draft.trainerIds,
+            (trainerIds) => setDraft({ ...draft, trainerIds }),
+            "Assign trainers",
+          )}
           <button className="button primary">Create session</button>
         </form>
       )}
@@ -3794,8 +3877,11 @@ function ProgramSessions({ program, data, notice }) {
               onDragOver={(event) => event.preventDefault()}
               onDrop={() => drop(session.id)}
             >
-              <span className="drag-handle" aria-label="Drag to reorder">
-                ⠿
+              <span
+                className="drag-handle session-drag-handle"
+                aria-label="Drag to reorder"
+              >
+                ⋮
               </span>
               <div>
                 <h3>{session.title}</h3>
@@ -3803,7 +3889,18 @@ function ProgramSessions({ program, data, notice }) {
                   {new Date(session.starts_at).toLocaleString()} ·{" "}
                   {session.location}
                 </p>
+                <small>
+                  {session.trainer_names?.length
+                    ? `Trainers: ${session.trainer_names.join(", ")}`
+                    : "No trainers assigned"}
+                </small>
               </div>
+              <button
+                className="button small"
+                onClick={() => beginEdit(session)}
+              >
+                Edit session
+              </button>
               <select
                 className="status"
                 value={session.status || "scheduled"}
@@ -3815,6 +3912,82 @@ function ProgramSessions({ program, data, notice }) {
                 <option value="completed">Completed</option>
                 <option value="cancelled">Cancelled</option>
               </select>
+              {editing?.id === session.id && (
+                <form
+                  className="session-edit-form"
+                  onSubmit={saveSession}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <label>
+                    Session title
+                    <input
+                      required
+                      value={editing.title}
+                      onChange={(event) =>
+                        setEditing({ ...editing, title: event.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Starts
+                    <input
+                      required
+                      type="datetime-local"
+                      value={editing.startsAt}
+                      onChange={(event) =>
+                        setEditing({ ...editing, startsAt: event.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Ends
+                    <input
+                      required
+                      type="datetime-local"
+                      value={editing.endsAt}
+                      onChange={(event) =>
+                        setEditing({ ...editing, endsAt: event.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Location
+                    <input
+                      value={editing.location}
+                      onChange={(event) =>
+                        setEditing({ ...editing, location: event.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Description
+                    <textarea
+                      value={editing.description}
+                      onChange={(event) =>
+                        setEditing({
+                          ...editing,
+                          description: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  {trainerPicker(
+                    editing.trainerIds,
+                    (trainerIds) => setEditing({ ...editing, trainerIds }),
+                    "Assigned trainers",
+                  )}
+                  <div className="screen-actions">
+                    <button className="button primary">Save session</button>
+                    <button
+                      className="button"
+                      type="button"
+                      onClick={() => setEditing(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
             </article>
           ))
         ) : (
@@ -7010,29 +7183,46 @@ function ProgramAttendance({ program, notice }) {
   }, [program.id]);
   return screen === "scan" ? (
     <>
-      <div className="screen-actions">
-        <select
-          value={sessionId}
-          onChange={(e) => setSessionId(e.target.value)}
-        >
-          <option value="">Select session</option>
-          {sessions.map((session) => (
-            <option value={session.id} key={session.id}>
-              {session.title}
-            </option>
-          ))}
-        </select>
-        <button className="button" onClick={() => setScreen("record")}>
-          Records
-        </button>
-        <button
-          className="button"
-          disabled={!sessionId}
-          onClick={() => setSignatureSheetsOpen(true)}
-        >
-          Print session sheet
-        </button>
-      </div>
+      <section className="attendance-workspace">
+        <div className="attendance-workspace-heading">
+          <div>
+            <span>SESSION ATTENDANCE</span>
+            <h2>Check-in</h2>
+            <p>
+              Choose a session to scan trainee QR codes or print its roster.
+            </p>
+          </div>
+        </div>
+        <div className="attendance-session-toolbar">
+          <label className="attendance-session-select">
+            <span>Session</span>
+            <select
+              value={sessionId}
+              onChange={(e) => setSessionId(e.target.value)}
+              aria-label="Select attendance session"
+            >
+              <option value="">Select session</option>
+              {sessions.map((session) => (
+                <option value={session.id} key={session.id}>
+                  {session.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="attendance-session-actions">
+            <button className="button" onClick={() => setScreen("record")}>
+              Attendance records
+            </button>
+            <button
+              className="button primary"
+              disabled={!sessionId}
+              onClick={() => setSignatureSheetsOpen(true)}
+            >
+              Print session sheet
+            </button>
+          </div>
+        </div>
+      </section>
       {signatureSheetsOpen && (
         <SignatureSheets
           session={sessions.find(
@@ -7060,9 +7250,6 @@ function ProgramAttendance({ program, notice }) {
             </a>
             <button className="button" onClick={() => window.print()}>
               Print attendance sheet
-            </button>
-            <button className="button" onClick={() => window.print()}>
-              Print missing list
             </button>
           </span>
         }

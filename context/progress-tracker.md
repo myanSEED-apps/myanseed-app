@@ -1,5 +1,29 @@
 # Progress tracker
 
+## Slice 0.0.192
+
+Removed Print missing list and reorganized the session check-in controls into a labeled responsive workspace with a session selector and grouped Records/Print session sheet actions. Verification is recorded with the implementation; browser rendering remains unverified.
+
+## Slice 0.0.191
+
+Replaced native browser confirmation with inline confirm/cancel actions and added a specific stale-backend message when sheet deletion returns 404. Confirmed no API server is listening on port 3001 in this workspace; the source registers the route, while an active runtime needs an API process restart. Added success and 404 UI regression coverage.
+
+## Slice 0.0.190
+
+Removed the manual date input and derive the printed date from the session schedule. Localhost QR address now starts blank with phone-reachability guidance. Reworked the attendance sheet manager into a responsive creation panel and sheet-history panel, clarified API errors, fixed the session edit card overflow, and changed its reorder glyph to three dots. `npm test`, all UI tests, build, formatting, syntax, and diff checks pass; build output reports a 548 KB JavaScript chunk. Live DB and browser rendering remain unverified.
+
+## Slice 0.0.189
+
+Fixed PostgreSQL attendance status parameter typing for signature-confirmed manual check-in, improved check-in form layout and touch targets, and added admin deletion for generated sheets with linked upload cleanup. Added server and UI regression coverage. Automated verification passes; live DB and browser behavior remain unverified.
+
+## Slice 0.0.188
+
+Fixed manual check-in for earlier attendance sheets by resolving their trainee identity from saved email and the current enrolled session roster. Added the admin session edit form for title, time, location, description, and assigned program trainers, and constrained backend trainer assignment to active trainers assigned to that program. `npm test`, all UI tests, production build, formatting, syntax, and diff checks pass; live DB validation remains unverified.
+
+## Slice 0.0.187
+
+Changed the printed sheet QR to open an admin-only session check-in page. The coordinator confirms a handwritten signature before the API records the enrolled trainee as present with the manual source. Kept the trainee QR check-in method. Added endpoint and UI tests. `npm test`, all UI tests, production build, formatting, syntax, and diff checks pass; live database and phone behavior remain unverified.
+
 ## Slice 0.0.186
 
 Added CI for formatting, server tests, all Vitest UI tests, and production build on pull requests and pushes to `main`. Added Cloudflare Worker deployment after successful verification on `main` and manual dispatch on `main`. Requires the `CLOUDFLARE_API_TOKEN` secret. Database migration is excluded. Local workflow validation, GitHub Actions execution, and live deployment are unverified.
